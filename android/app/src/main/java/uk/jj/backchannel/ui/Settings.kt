@@ -150,7 +150,7 @@ fun SettingsScreen(onBack: () -> Unit, onLock: () -> Unit = {}, onBackup: () -> 
                 Runtime.Update.Checking -> "Checking over Tor…"
                 Runtime.Update.UpToDate -> "This is the newest version."
                 Runtime.Update.NothingPublished -> "No version has been published yet."
-                is Runtime.Update.Available -> "Version ${u.version} is available."
+                is Runtime.Update.Available -> "Update available: version ${u.version}."
                 is Runtime.Update.Failed -> u.reason
             }
             if (status != null) {
@@ -167,7 +167,7 @@ fun SettingsScreen(onBack: () -> Unit, onLock: () -> Unit = {}, onBackup: () -> 
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updates.DOWNLOAD_PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: Exception) {
                         }
-                    }) { Text("Open download page") }
+                    }) { Text("Open the Backchannel page") }
                 }
             }
             OutlinedButton(onClick = {
@@ -180,17 +180,33 @@ fun SettingsScreen(onBack: () -> Unit, onLock: () -> Unit = {}, onBackup: () -> 
                 Switch(checked = autoCheck, onCheckedChange = { Config.setAutoUpdateCheck(context, it); autoCheck = it })
             }
             Text(
-                "The check goes through Tor, so GitHub does not see where you are. Backchannel only tells you a new version exists. Android will refuse to install any update that is not signed with the same key as this one, which is what stops a fake update.",
+                "The check reads the signed app list on torusapps.com through Tor, so the site does not see where you are. Backchannel only tells you a new version exists; nothing downloads inside the app. Android will refuse to install any update that is not signed with the same key as this one, which is what stops a fake update.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
             )
 
             HorizontalDivider()
             Heading("About")
             Text("Backchannel ${BuildConfig.VERSION_NAME} (test build, stage 3)", style = MaterialTheme.typography.bodyMedium)
+            Text("Developed by Jonathan Jackson", style = MaterialTheme.typography.bodyMedium)
             Text(
                 "Messages are encrypted with the Signal Protocol (libsignal) and travel over Tor. Stored data is encrypted with SQLCipher. Source code is licensed AGPL-3.0.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
             )
+            Text(
+                "These links open in your browser or email app, outside Tor.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+            )
+            val open: (String) -> Unit = { url ->
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                }
+            }
+            LinkRow("Website", "torusapps.com/backchannel") { open(Updates.DOWNLOAD_PAGE) }
+            LinkRow("Source code", "github.com/CustomGPTer/backchannel (AGPL-3.0)") { open(Updates.SOURCE) }
+            LinkRow("More apps", "torusapps.com") { open(Updates.HOME) }
+            LinkRow("Privacy policy", "torusapps.com/privacy") { open(Updates.PRIVACY) }
+            LinkRow("Email", Updates.EMAIL) { open("mailto:" + Updates.EMAIL) }
         }
     }
 }

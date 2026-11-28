@@ -307,8 +307,8 @@ class ScreensTest {
         Runtime.update.value = Runtime.Update.Available("0.9")
         try {
             compose.setContent { Framed { SettingsScreen(onBack = {}) } }
-            waitForText("Version 0.9 is available.")
-            compose.onNodeWithText("Open download page").assertExists()
+            waitForText("Update available: version 0.9.")
+            compose.onNodeWithText("Open the Backchannel page").assertExists()
         } finally {
             Runtime.update.value = Runtime.Update.Unknown
         }

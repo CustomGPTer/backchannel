@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import uk.jj.backchannel.Runtime
 
 class MainActivity : ComponentActivity() {
+    companion object { @JvmStatic var openingOff = false }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Blocks screenshots, screen recording and the preview in the recent-apps list.
@@ -44,7 +45,19 @@ class MainActivity : ComponentActivity() {
                 }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            BackchannelTheme(dark) { Root() }
+            BackchannelTheme(dark) {
+                Root()
+                var opening by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(savedInstanceState == null && !openingOff) }
+                if (opening) OpeningScreen(
+                    name = "Backchannel",
+                    tagline = "Private messages over Tor",
+                    background = androidx.compose.ui.graphics.Color(0xFF0B1113),
+                    ink = androidx.compose.ui.graphics.Color(0xFFE3EAEA),
+                    accent = androidx.compose.ui.graphics.Color(0xFF5EEAD4),
+                    iconBackground = androidx.compose.ui.graphics.Color(0xFF0F2A2C),
+                    onFinished = { opening = false },
+                )
+            }
         }
     }
 }

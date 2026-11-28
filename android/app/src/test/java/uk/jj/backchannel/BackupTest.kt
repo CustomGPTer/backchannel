@@ -104,11 +104,12 @@ class BackupTest {
         assertTrue(Updates.isNewer("v1.1", "1.0"))
     }
 
-    @Test fun theVersionIsReadFromGitHubsReply() {
-        assertEquals("1.4", Updates.parse("""{"url":"x","tag_name":"v1.4","name":"Backchannel 1.4"}""")!!.version)
-        assertEquals("0.3", Updates.parse("""{ "tag_name" : "0.3" }""")!!.version)
+    @Test fun theVersionIsReadFromTheTorusAppsList() {
+        assertEquals("1.4", Updates.parse("""{"apps":[{"id":"other","version":"9.9"},{"id":"backchannel","version":"1.4"}]}""")!!.version)
+        assertEquals("0.3", Updates.parse("""{"apps":[{"id":"x","package":"uk.jj.backchannel","version":"v0.3"}]}""")!!.version)
+        assertNull(Updates.parse("""{"apps":[{"id":"other","version":"1.0"}]}"""))
         assertNull(Updates.parse("""{"message":"Not Found"}"""))
-        assertNull(Updates.parse("""{"tag_name":"latest"}"""))
+        assertNull(Updates.parse("""{"apps":[{"id":"backchannel","version":"latest"}]}"""))
     }
 
     /** A stand-in web server, to check the request the app sends and that it copes with real-world replies. */
@@ -132,19 +133,19 @@ class BackupTest {
 
     @Test fun aReplySentInPiecesIsPutBackTogether() {
         val seen = StringBuilder()
-        val body1 = """{"tag_na"""
-        val body2 = """me":"v0.7"}"""
+        val body1 = """{"apps":[{"id":"back"""
+        val body2 = """channel","version":"0.7"}]}"""
         val reply = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n" +
             "${Integer.toHexString(body1.length)}\r\n$body1\r\n${Integer.toHexString(body2.length)}\r\n$body2\r\n0\r\n\r\n"
         val server = serve(reply, seen)
         val (status, body) = Socket(InetAddress.getLoopbackAddress(), server.localPort).use {
-            Updates.get(it, "api.github.com", "/repos/${Updates.REPO}/releases/latest")
+            Updates.get(it, "torusapps.com", "/catalogue.json")
         }
         assertEquals(200, status)
         assertEquals("0.7", Updates.parse(body)!!.version)
         val request = synchronized(seen) { seen.toString() }
-        assertTrue(request.startsWith("GET /repos/CustomGPTer/backchannel/releases/latest HTTP/1.1\r\n"))
-        assertTrue(request.contains("Host: api.github.com\r\n"))
+        assertTrue(request.startsWith("GET /catalogue.json HTTP/1.1\r\n"))
+        assertTrue(request.contains("Host: torusapps.com\r\n"))
         assertTrue(request.contains("User-Agent: Backchannel\r\n"))
         server.close()
     }
@@ -152,7 +153,7 @@ class BackupTest {
     @Test fun nothingPublishedYetIsReportedAsSuch() {
         val server = serve("HTTP/1.1 404 Not Found\r\nContent-Length: 23\r\n\r\n{\"message\":\"Not Found\"}", StringBuilder())
         val (status, _) = Socket(InetAddress.getLoopbackAddress(), server.localPort).use {
-            Updates.get(it, "api.github.com", "/x")
+            Updates.get(it, "torusapps.com", "/x")
         }
         assertEquals(404, status)
         server.close()
