@@ -8,62 +8,86 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * Asks GitHub which version of Backchannel is the newest published one. The request goes
- * out through Tor like everything else, so GitHub sees a Tor address, not the phone's.
+ * Asks TorusApps.com which version of Backchannel is the newest published one, by reading
+ * the signed app list (catalogue.json and its Ed25519 signature). The requests go out
+ * through Tor like everything else, so torusapps.com sees a Tor address, not the phone's.
  *
  * This only reports that a newer version exists. Installing it is left to Android, which
  * refuses any update that is not signed with the same key as the app already installed.
  */
 object Updates {
-    const val REPO = "CustomGPTer/backchannel"
-    const val DOWNLOAD_PAGE = "https://github.com/$REPO/releases/latest"
-    private const val HOST = "api.github.com"
+    const val SLUG = "backchannel"
+    const val HOME = "https://torusapps.com/"
+    const val DOWNLOAD_PAGE = HOME + SLUG + "/"
+    const val PRIVACY = HOME + "privacy/"
+    const val EMAIL = "hello@torusapps.com"
+    const val SOURCE = "https://github.com/CustomGPTer/backchannel"
+    private const val HOST = "torusapps.com"
+    private const val PUBLIC_KEY = "w0UBOBm/Y9AEHf0UmYVuuedWubQzc2T6RRHzhpZuSYM="
 
     class Release(val version: String)
 
     /**
      * @param connect opens a connection to a named host and port (through Tor, in the app).
-     * @return the newest published release, or null if nothing has been published.
+     * @return the newest published release, or null if Backchannel is not in the list.
      */
     @Throws(IOException::class)
     fun latest(connect: (host: String, port: Int) -> Socket): Release? {
+        val body = fetch(connect, "/catalogue.json")
+        val sig = java.util.Base64.getMimeDecoder().decode(String(fetch(connect, "/catalogue.json.sig"), Charsets.US_ASCII).trim())
+        if (!Ed25519Verify.verify(java.util.Base64.getDecoder().decode(PUBLIC_KEY), body, sig)) throw IOException("the app list's signature did not match")
+        return parse(String(body, Charsets.UTF_8))
+    }
+
+    @Throws(IOException::class)
+    private fun fetch(connect: (host: String, port: Int) -> Socket, path: String): ByteArray {
         connect(HOST, 443).use { raw ->
             val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, HOST, 443, true) as SSLSocket
-            // Check that the certificate really is GitHub's, not just any valid one.
+            // Check that the certificate really is torusapps.com's, not just any valid one.
             tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
             tls.startHandshake()
-            val (status, body) = get(tls, HOST, "/repos/$REPO/releases/latest")
-            return when (status) {
-                200 -> parse(body) ?: throw IOException("unexpected reply from GitHub")
-                404 -> null
-                else -> throw IOException("GitHub answered $status")
-            }
+            val (status, body) = getBytes(tls, HOST, path)
+            if (status != 200) throw IOException("torusapps.com answered $status")
+            return body
         }
     }
 
     /** One plain HTTP request and reply over a connection that is already open. */
     @Throws(IOException::class)
     fun get(socket: Socket, host: String, path: String): Pair<Int, String> {
+        val (status, body) = getBytes(socket, host, path)
+        return status to String(body, Charsets.UTF_8)
+    }
+
+    @Throws(IOException::class)
+    fun getBytes(socket: Socket, host: String, path: String): Pair<Int, ByteArray> {
         val request = "GET $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: Backchannel\r\n" +
-            "Accept: application/vnd.github+json\r\nConnection: close\r\n\r\n"
+            "Accept: application/json\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
         socket.getOutputStream().apply {
             write(request.toByteArray(Charsets.US_ASCII))
             flush()
         }
-        val all = readAll(socket.getInputStream(), 512 * 1024)
+        val all = readAll(socket.getInputStream(), 4 * 1024 * 1024)
         val split = indexOf(all, "\r\n\r\n".toByteArray())
         if (split < 0) throw IOException("bad reply")
         val head = String(all, 0, split, Charsets.ISO_8859_1)
         val status = Regex("^HTTP/1\\.[01] (\\d{3})").find(head)?.groupValues?.get(1)?.toInt() ?: throw IOException("bad reply")
         var body = all.copyOfRange(split + 4, all.size)
         if (Regex("(?im)^transfer-encoding:\\s*chunked").containsMatchIn(head)) body = unchunk(body)
-        return status to String(body, Charsets.UTF_8)
+        return status to body
     }
 
+    /** Finds Backchannel in the app list. Null if it is not listed. */
     fun parse(json: String): Release? {
-        val tag = Regex("\"tag_name\"\\s*:\\s*\"([^\"]{1,40})\"").find(json)?.groupValues?.get(1) ?: return null
-        val version = tag.trim().removePrefix("v").removePrefix("V")
-        return if (numbers(version).isEmpty()) null else Release(version)
+        val apps = runCatching { org.json.JSONObject(json).getJSONArray("apps") }.getOrNull() ?: return null
+        for (i in 0 until apps.length()) {
+            val a = apps.optJSONObject(i) ?: continue
+            if (a.optString("id") == SLUG || a.optString("package") == "uk.jj.backchannel") {
+                val version = a.optString("version").trim().removePrefix("v")
+                return if (numbers(version).isEmpty()) null else Release(version)
+            }
+        }
+        return null
     }
 
     /** True if [latest] is a higher version number than [current]: 0.10 is newer than 0.9. */

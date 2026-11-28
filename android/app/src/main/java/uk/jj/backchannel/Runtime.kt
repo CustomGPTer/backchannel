@@ -287,7 +287,7 @@ object Runtime {
 
     // ------------------------------------------------------------------ updates
 
-    /** Asks GitHub, over Tor, for the newest published version. Blocks; call it off the main thread. */
+    /** Asks torusapps.com, over Tor, for the newest published version. Blocks; call it off the main thread. */
     fun checkForUpdate() {
         val t = torManager
         if (t == null || !t.connected) {
@@ -304,7 +304,7 @@ object Runtime {
                 else -> Update.UpToDate
             }
         } catch (e: Exception) {
-            Update.Failed("Could not reach GitHub over Tor. Try again later.")
+            Update.Failed("Could not reach torusapps.com over Tor. Try again later.")
         }
     }
 
