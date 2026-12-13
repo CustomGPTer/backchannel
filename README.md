@@ -10,9 +10,24 @@
 
 ## About Backchannel
 
-Backchannel is a free Android messenger with no server: every message is encrypted on your phone with the Signal Protocol and goes straight to the other phone across Tor. No account, no phone number, no adverts. Open source.
+Backchannel sends messages straight from one phone to the other over Tor, encrypted with the Signal Protocol. No account and no phone number. It is an early release.
 
-> **Please read before you download:** Some uses of Backchannel can break the law. [What the law says](https://torusapps.com/law/#backchannel).
+### Messages
+
+- **Text, photos and voice notes:** With Delivered and Waiting marks, so you know where each one is.
+- **Disappearing messages:** From five minutes to four weeks, set for each chat and seen by both sides.
+- **No phone number, no account:** Contacts are added by code or invite. Nobody can look you up.
+
+### Privacy
+
+- **No server at all:** Messages go phone to phone across Tor, as an onion service on each phone.
+- **Encrypted at rest:** Messages and keys are kept in an encrypted database, locked by your PIN and the phone's own security chip.
+- **A duress PIN:** A second PIN that wipes Backchannel instead of opening it.
+
+### Keeping it
+
+- **Lock and auto-lock:** PIN, passphrase or fingerprint, and a lock after a set time.
+- **Backup in one file:** Messages, contacts and keys in one encrypted file, under a passphrase of its own.
 
 ## Download the Backchannel APK
 
