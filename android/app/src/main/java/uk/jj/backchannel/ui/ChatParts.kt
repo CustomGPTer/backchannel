@@ -5,6 +5,9 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -98,6 +101,7 @@ import uk.jj.backchannel.media.VoiceRecorder
 fun ChatInput(
     enabled: Boolean,
     busy: Boolean,
+    draftState: MutableState<String>,
     onSendText: (String) -> Unit,
     onSendVoice: (VoiceRecorder.Clip) -> Unit,
     onPickPhoto: () -> Unit,
@@ -105,7 +109,7 @@ fun ChatInput(
     onProblem: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    var draft by remember { mutableStateOf("") }
+    var draft by draftState
     var attachMenu by remember { mutableStateOf(false) }
     val recorder = remember { VoiceRecorder(context.applicationContext) }
     var recording by remember { mutableStateOf(false) }
@@ -182,7 +186,10 @@ fun ChatInput(
                 }
                 OutlinedTextField(
                     value = draft,
-                    onValueChange = { draft = it.take(Content.MAX_TEXT * 4) },
+                    onValueChange = {
+                        if (it.length <= Content.MAX_TEXT * 4) draft = it
+                        else onProblem("That message exceeds 32,000 characters. Split it into smaller messages. Your draft has been kept.")
+                    },
                     placeholder = { Text("Message") },
                     maxLines = 5,
                     enabled = enabled,
@@ -203,11 +210,7 @@ fun ChatInput(
                     ) { Icon(Glyphs.Mic, contentDescription = "Record a voice note") }
                 } else {
                     FilledIconButton(
-                        onClick = {
-                            val text = draft
-                            draft = ""
-                            onSendText(text)
-                        },
+                        onClick = { onSendText(draft) },
                         enabled = enabled,
                     ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send") }
                 }
@@ -316,35 +319,37 @@ private fun PhotoThumb(messageId: Long, onOpen: () -> Unit) {
 private fun VoiceRow(messageId: Long, tint: Color) {
     val scope = rememberCoroutineScope()
     val playing by VoicePlayer.playing.collectAsState()
-    val isPlaying = playing == messageId
+    val paused by VoicePlayer.paused.collectAsState()
+    val active = playing == messageId
+    val isPlaying = active && !paused
     val info by produceState<Attachment?>(initialValue = null, messageId) {
         value = withContext(Dispatchers.IO) { Runtime.storage?.attachmentInfo(messageId) }
     }
     var position by remember { mutableIntStateOf(0) }
-    LaunchedEffect(isPlaying) {
+    LaunchedEffect(active, isPlaying) {
         while (isPlaying) {
             position = VoicePlayer.positionMs()
             delay(150)
         }
-        position = 0
+        position = if (active) VoicePlayer.positionMs() else 0
     }
     val length = info?.durationMs ?: 0
     Row(Modifier.width(220.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(
             onClick = {
-                if (isPlaying) {
-                    VoicePlayer.stop()
+                if (active) {
+                    VoicePlayer.pauseOrResume(messageId)
                 } else {
                     scope.launch {
                         val audio = withContext(Dispatchers.IO) { Runtime.storage?.attachmentData(messageId) }
-                        if (audio != null) VoicePlayer.toggle(messageId, audio)
+                        if (audio != null) VoicePlayer.play(messageId, audio)
                     }
                 }
             },
         ) {
             Icon(
                 if (isPlaying) Glyphs.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (isPlaying) "Pause voice note" else "Play voice note", tint = tint,
+                contentDescription = if (isPlaying) "Pause voice note" else if (active) "Resume voice note" else "Play voice note", tint = tint,
             )
         }
         LinearProgressIndicator(
@@ -354,7 +359,7 @@ private fun VoiceRow(messageId: Long, tint: Color) {
         )
         Spacer(Modifier.width(10.dp))
         Text(
-            clock(if (isPlaying) position.toLong() else length.toLong()),
+            clock(if (active) position.toLong() else length.toLong()),
             style = MaterialTheme.typography.labelMedium, color = tint,
         )
     }
@@ -363,18 +368,23 @@ private fun VoiceRow(messageId: Long, tint: Color) {
 // ------------------------------------------------------------------ photos, full size
 
 @Composable
-fun PhotoPreviewDialog(photo: Photos.Prepared, onCancel: () -> Unit, onSend: (String) -> Unit) {
-    Dialog(onDismissRequest = onCancel) { PhotoPreview(photo, onCancel, onSend) }
+fun PhotoPreviewDialog(photo: Photos.Prepared, captionState: MutableState<String>, onCancel: () -> Unit, onSend: (String) -> Unit) {
+    Dialog(onDismissRequest = onCancel) { PhotoPreview(photo, onCancel, onSend, captionState) }
 }
 
 /** The inside of the "send this photo?" pop-up, kept separate so it can be drawn in tests. */
 @Composable
-fun PhotoPreview(photo: Photos.Prepared, onCancel: () -> Unit, onSend: (String) -> Unit) {
-    var caption by remember { mutableStateOf("") }
+fun PhotoPreview(
+    photo: Photos.Prepared, onCancel: () -> Unit, onSend: (String) -> Unit,
+    captionState: MutableState<String> = remember(photo) { mutableStateOf("") },
+) {
+    var caption by captionState
+    var tooLong by remember { mutableStateOf(false) }
     val image = remember(photo) { Photos.thumbnail(photo.jpeg, 1200)?.asImageBitmap() }
     run {
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Send this photo?", style = MaterialTheme.typography.titleLarge)
                 if (image != null) {
                     Image(
@@ -387,11 +397,16 @@ fun PhotoPreview(photo: Photos.Prepared, onCancel: () -> Unit, onSend: (String) 
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
-                    value = caption, onValueChange = { caption = it.take(Content.MAX_TEXT) },
+                    value = caption, onValueChange = {
+                        tooLong = it.length > Content.MAX_TEXT
+                        if (!tooLong) caption = it
+                    }, isError = tooLong,
                     label = { Text("Caption (optional)") }, maxLines = 3,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (tooLong) Text("Caption exceeds 8,000 characters. Previous text kept.", color = MaterialTheme.colorScheme.error)
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onCancel) { Text("Cancel") }
                     Spacer(Modifier.width(8.dp))
@@ -404,7 +419,7 @@ fun PhotoPreview(photo: Photos.Prepared, onCancel: () -> Unit, onSend: (String) 
 
 /** Shows one photo filling the screen. Pinch to zoom, drag to move, double-tap to reset. */
 @Composable
-fun PhotoViewer(messageId: Long, onClose: () -> Unit) {
+fun PhotoViewer(messageId: Long, onClose: () -> Unit, onDisplayed: suspend () -> Unit) {
     val image by produceState<ImageBitmap?>(initialValue = null, messageId) {
         value = withContext(Dispatchers.IO) {
             Runtime.storage?.attachmentData(messageId)?.let { Photos.thumbnail(it, 2048)?.asImageBitmap() }
@@ -419,6 +434,11 @@ fun PhotoViewer(messageId: Long, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             val img = image
+            val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+            val state by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+            LaunchedEffect(img, focused, state) {
+                if (img != null && focused && state == Lifecycle.State.RESUMED) onDisplayed()
+            }
             if (img != null) {
                 Image(
                     bitmap = img, contentDescription = "Photo", contentScale = ContentScale.Fit,

@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,8 +46,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uk.jj.backchannel.Runtime
 import uk.jj.backchannel.core.Contact
@@ -67,18 +73,44 @@ import uk.jj.backchannel.media.Scratch
 import uk.jj.backchannel.media.VoicePlayer
 import java.io.File
 
-private class ChatData(val contact: Contact?, val messages: List<Message>)
+private const val PAGE_SIZE = 80
+private class ChatData(val contact: Contact?, val messages: List<Message>, val previous: Long? = null)
+
+/** Owned by the activity's ViewModel. Never saved in the activity state or to preferences. */
+class ChatEditor {
+    val draft = mutableStateOf("")
+    val capture = mutableStateOf<File?>(null)
+    val preview = mutableStateOf<Photos.Prepared?>(null)
+    val caption = mutableStateOf("")
+    val request = mutableStateOf<Pair<Uri, File?>?>(null)
+    val firstId = mutableStateOf<Long?>(null)
+
+    fun clear() {
+        draft.value = ""
+        caption.value = ""
+        preview.value = null
+        firstId.value = null
+        val files = listOfNotNull(capture.value, request.value?.second)
+        capture.value = null
+        request.value = null
+        if (files.isNotEmpty()) kotlin.concurrent.thread(isDaemon = true) { files.forEach { Scratch.wipe(it) } }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(contactId: Long, onBack: () -> Unit) {
+fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remember(contactId) { ChatEditor() }) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val changes by Runtime.changes.collectAsState()
-    val data by produceState<ChatData?>(initialValue = null, changes, contactId) {
+    var firstId by editor.firstId
+    val anchor = firstId
+    val data by produceState<ChatData?>(initialValue = null, changes, contactId, anchor) {
         value = withContext(Dispatchers.IO) {
-            val s = Runtime.storage
-            if (s == null) ChatData(null, emptyList()) else ChatData(s.contactById(contactId), s.messagesFor(contactId, 500))
+            val s = Runtime.storage ?: return@withContext ChatData(null, emptyList())
+            val rows = if (anchor == null) s.messagesFor(contactId, PAGE_SIZE) else s.messagesFrom(contactId, anchor)
+            val before = rows.firstOrNull()?.id ?: anchor
+            val older = before?.let { s.messagesFor(contactId, PAGE_SIZE, it).firstOrNull()?.id }
+            ChatData(s.contactById(contactId), rows, older)
         }
     }
     var menu by remember { mutableStateOf(false) }
@@ -86,26 +118,71 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit) {
     var deleting by remember { mutableStateOf(false) }
     var choosingTimer by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
-    var preparing by remember { mutableStateOf(false) }
-    var pendingPhoto by remember { mutableStateOf<Photos.Prepared?>(null) }
+    var photoRequest by editor.request
+    val preparing = photoRequest != null
+    var pendingPhoto by editor.preview
     var viewing by remember { mutableStateOf<Long?>(null) }
-    var captureFile by remember { mutableStateOf<File?>(null) }
+    var captureFile by editor.capture
     val listState = rememberLazyListState()
-
-    // While this chat is on screen its messages count as read and raise no notification.
-    DisposableEffect(contactId) {
-        Runtime.openChat = contactId
-        onDispose {
-            if (Runtime.openChat == contactId) Runtime.openChat = null
-            VoicePlayer.stop()
-        }
-    }
-    LaunchedEffect(contactId, changes) {
-        withContext(Dispatchers.IO) { Runtime.node?.markRead(contactId) }
-    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateFlow.collectAsState()
+    val window = LocalWindowInfo.current
+    val unobscured = state == Lifecycle.State.RESUMED && window.isWindowFocused &&
+        !menu && !renaming && !deleting && !choosingTimer && problem == null &&
+        pendingPhoto == null && viewing == null && !preparing && captureFile == null
     val current = data
-    LaunchedEffect(current?.messages?.lastOrNull()?.id) {
-        if (current != null && current.messages.isNotEmpty()) listState.animateScrollToItem(0)
+    val newestId = current?.messages?.lastOrNull()?.id
+    val atBottom by remember { androidx.compose.runtime.derivedStateOf {
+        listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+    } }
+    DisposableEffect(contactId, unobscured, atBottom) {
+        if (unobscured && atBottom) Runtime.openChat = contactId
+        onDispose { if (Runtime.openChat == contactId) Runtime.openChat = null }
+    }
+    DisposableEffect(contactId) { onDispose { VoicePlayer.stop() } }
+    LaunchedEffect(newestId) {
+        if (newestId != null && atBottom && !listState.isScrollInProgress) listState.scrollToItem(0)
+    }
+    // Keep the oldest loaded key stable as new rows arrive. Fetch the preceding page
+    // when the reader reaches the old end. LazyColumn anchors on stable message IDs.
+    LaunchedEffect(current?.previous, current?.messages?.firstOrNull()?.id, anchor) {
+        val first = current?.messages?.firstOrNull()?.id
+        if (firstId == null && first != null) {
+            firstId = first
+            return@LaunchedEffect
+        }
+        val previous = current?.previous ?: return@LaunchedEffect
+        if (first == null) {
+            // All rows in this window expired together. There is no scroll target left.
+            if (previous < (firstId ?: Long.MAX_VALUE)) firstId = previous
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            val info = listState.layoutInfo
+            info.totalItemsCount > 0 && info.visibleItemsInfo.any { it.index >= info.totalItemsCount - 4 }
+        }.collect { nearStart -> if (nearStart && previous < (firstId ?: Long.MAX_VALUE)) firstId = previous }
+    }
+    LaunchedEffect(contactId, current, unobscured) {
+        if (!unobscured || current == null) return@LaunchedEffect
+        val candidates = current.messages.filter { !it.outgoing && !it.seen && it.kind in Message.WRITTEN }
+            .mapTo(HashSet()) { it.id }
+        if (candidates.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            info.visibleItemsInfo.mapNotNull { row ->
+                val id = row.key as? Long ?: return@mapNotNull null
+                val pixels = minOf(row.offset + row.size, info.viewportEndOffset) - maxOf(row.offset, info.viewportStartOffset)
+                val threshold = minOf(row.size, info.viewportEndOffset - info.viewportStartOffset)
+                id.takeIf { id in candidates && threshold > 0 && pixels * 2 >= threshold }
+            }.toSet()
+        }.collectLatest { visible ->
+            if (visible.isEmpty()) return@collectLatest
+            delay(200)
+            if (lifecycle.currentState == Lifecycle.State.RESUMED && window.isWindowFocused &&
+                !Runtime.screensLocked.value && viewing == null && pendingPhoto == null) {
+                withContext(Dispatchers.IO) { Runtime.node?.markRead(contactId, visible) }
+            }
+        }
     }
     if (current != null && current.contact == null) {
         LaunchedEffect(Unit) { onBack() }
@@ -118,20 +195,20 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit) {
 
     // ---- attaching a photo: shrink it and strip its hidden details, then show it before sending
     fun usePhoto(uri: Uri, scratch: File?) {
-        preparing = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    Photos.prepare(context, uri)
-                } catch (e: Exception) {
-                    null
-                } finally {
-                    Scratch.wipe(scratch)
-                }
-            }
-            preparing = false
-            if (result == null) problem = "That picture could not be opened." else pendingPhoto = result
+        photoRequest = uri to scratch
+    }
+    // A new composition can continue an in-flight preparation after a resize. Don't
+    // delete the capture until a live composition has accepted the result.
+    val request = photoRequest
+    LaunchedEffect(request) {
+        if (request == null) return@LaunchedEffect
+        val result = withContext(Dispatchers.IO) {
+            try { Photos.prepare(context, request.first) } catch (_: Exception) { null }
         }
+        if (photoRequest != request) return@LaunchedEffect
+        photoRequest = null
+        if (result == null) problem = "That picture could not be opened." else pendingPhoto = result
+        withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { Scratch.wipe(request.second) }
     }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) usePhoto(uri, null)
@@ -215,7 +292,16 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit) {
             ChatInput(
                 enabled = usable,
                 busy = preparing,
-                onSendText = { Runtime.node?.sendText(contactId, it) },
+                draftState = editor.draft,
+                onSendText = { text ->
+                    val node = Runtime.node
+                    if (node != null) try {
+                        node.sendText(contactId, text)
+                        editor.draft.value = ""
+                    } catch (_: Exception) {
+                        problem = "Could not save your message. Your draft is still here."
+                    }
+                },
                 onSendVoice = { clip ->
                     try {
                         Runtime.node?.sendMedia(contactId, Content.MEDIA_VOICE, clip.audio, 0, 0, clip.durationMs)
@@ -264,9 +350,11 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit) {
     pendingPhoto?.let { photo ->
         PhotoPreviewDialog(
             photo = photo,
-            onCancel = { pendingPhoto = null },
+            captionState = editor.caption,
+            onCancel = { pendingPhoto = null; editor.caption.value = "" },
             onSend = { caption ->
                 pendingPhoto = null
+                editor.caption.value = ""
                 try {
                     Runtime.node?.sendMedia(contactId, Content.MEDIA_PHOTO, photo.jpeg, photo.width, photo.height, 0, caption)
                 } catch (e: IllegalArgumentException) {
@@ -275,7 +363,28 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit) {
             },
         )
     }
-    viewing?.let { id -> PhotoViewer(messageId = id, onClose = { viewing = null }) }
+    viewing?.let { id ->
+        val photo = messages.firstOrNull { it.id == id }
+        if (photo != null) PhotoViewer(
+            messageId = id,
+            onClose = { viewing = null },
+            onDisplayed = {
+                // A quick tap can open the viewer before the chat's visibility debounce.
+                // Mark just this picture when decoded, never messages behind the dialog.
+                if (!photo.outgoing && !photo.seen && !Runtime.screensLocked.value) {
+                    withContext(Dispatchers.IO) { Runtime.node?.markRead(contactId, setOf(id)) }
+                }
+            },
+        )
+        LaunchedEffect(id, photo?.expiresAt) {
+            val deadline = photo?.expiresAt
+            if (deadline == 0L) return@LaunchedEffect
+            if (deadline != null) delay((deadline - System.currentTimeMillis()).coerceAtLeast(0L))
+            Pictures.remove("thumb:$id")
+            if (viewing == id) viewing = null
+            withContext(Dispatchers.IO) { Runtime.node?.sweep() }
+        }
+    }
 
     problem?.let { text ->
         AlertDialog(
@@ -291,7 +400,7 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit) {
             onDismissRequest = { choosingTimer = false },
             title = { Text("Disappearing messages") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         "New messages in this chat delete themselves from both phones after the time you pick. Your copy starts counting when it is delivered; theirs when they have seen it. Either of you can change this, and you both see the change.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -332,7 +441,7 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit) {
             onDismissRequest = { renaming = false },
             title = { Text("Name and picture") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = name, onValueChange = { name = it.take(Content.MAX_NAME) }, singleLine = true,
                         label = { Text("Name") },

@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -44,7 +45,7 @@ fun SecretField(
     enabled: Boolean = true,
     isError: Boolean = false,
     imeAction: ImeAction = ImeAction.Done,
-    onDone: () -> Unit = {},
+    onDone: (() -> Unit)? = null,
 ) {
     OutlinedTextField(
         value = value,
@@ -60,16 +61,22 @@ fun SecretField(
             keyboardType = if (isPin) KeyboardType.NumberPassword else KeyboardType.Password,
             imeAction = imeAction,
         ),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }, onNext = { onDone() }),
+        // Preserve normal Next focus traversal and the default Done keyboard dismissal.
+        keyboardActions = if (onDone == null) androidx.compose.foundation.text.KeyboardActions.Default
+            else androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }),
         modifier = modifier.fillMaxWidth(),
     )
 }
 
 @Composable
+internal fun fairColour() =
+    if (MaterialTheme.colorScheme.surface.luminance() > 0.45f) Color(0xFF805000) else Color(0xFFE0A030)
+
+@Composable
 fun StrengthMeter(rating: Strength.Rating) {
     val colour = when (rating.level) {
         Strength.Level.TOO_SHORT, Strength.Level.WEAK -> MaterialTheme.colorScheme.error
-        Strength.Level.FAIR -> Color(0xFFE0A030)
+        Strength.Level.FAIR -> fairColour()
         else -> MaterialTheme.colorScheme.primary
     }
     Column(Modifier.fillMaxWidth()) {
@@ -150,6 +157,7 @@ object Pictures {
         cache.put(key, image)
     }
 
+    fun remove(key: String) { cache.remove(key) }
     fun clear() = cache.evictAll()
 }
 

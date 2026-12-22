@@ -102,6 +102,7 @@ fun AddContactScreen(onBack: () -> Unit, onAdded: (Long) -> Unit) {
 private fun MyCode() {
     val context = LocalContext.current
     val changes by Runtime.changes.collectAsState()
+    val tor by Runtime.tor.collectAsState()
     var generation by remember { mutableIntStateOf(0) }
     // The code can only be made once Tor has given this phone its address.
     val code by produceState<String?>(initialValue = null, changes, generation) {
@@ -118,6 +119,11 @@ private fun MyCode() {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         val text = code
+        if (tor.phase == uk.jj.backchannel.net.TorStatus.Phase.FAILED) {
+            Text(tor.error ?: "Could not start Tor.", textAlign = TextAlign.Center)
+            Button(onClick = { Runtime.retryNetwork() }) { Text("Retry") }
+            if (text == null || qr == null) return@Column
+        }
         if (text == null || qr == null) {
             CircularProgressIndicator(Modifier.padding(top = 48.dp).size(32.dp), strokeWidth = 3.dp)
             Text("Getting your address ready… this takes a few seconds the first time.", textAlign = TextAlign.Center)

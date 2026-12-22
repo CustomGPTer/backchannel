@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,7 +23,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +35,8 @@ class MainActivity : ComponentActivity() {
         // Blocks screenshots, screen recording and the preview in the recent-apps list.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         Prefs.load(this)
+        // Keep chat state in memory across configuration changes. Never put drafts in a Bundle.
+        val session = ViewModelProvider(this)[MainState::class.java]
         setContent {
             val mode by Prefs.theme.collectAsState()
             val dark = isDark(mode)
@@ -46,7 +49,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             BackchannelTheme(dark) {
-                Root()
+                Root(session)
                 var opening by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(savedInstanceState == null && !openingOff) }
                 if (opening) OpeningScreen(
                     name = "Backchannel",
@@ -63,11 +66,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Root() {
+private fun Root(session: MainState) {
     val phase by Runtime.phase.collectAsState()
     val locked by Runtime.screensLocked.collectAsState()
     LaunchedEffect(locked, phase) {
         if (locked || phase != Runtime.Phase.OPEN) {
+            session.reset()
             Pictures.clear()
             uk.jj.backchannel.media.VoicePlayer.stop()
         }
@@ -76,12 +80,12 @@ private fun Root() {
         when {
             phase == Runtime.Phase.SETUP -> SetupFlow()
             phase == Runtime.Phase.SEALED || locked -> UnlockScreen()
-            else -> MainScreens()
+            else -> MainScreens(session)
         }
     }
 }
 
-private sealed interface Screen {
+internal sealed interface Screen {
     data object Home : Screen
     data object Add : Screen
     data object Settings : Screen
@@ -90,9 +94,19 @@ private sealed interface Screen {
     data class Chat(val contactId: Long) : Screen
 }
 
+class MainState : ViewModel() {
+    internal val route = mutableStateOf<Screen>(Screen.Home)
+    internal val editor = ChatEditor()
+    internal fun reset() {
+        editor.clear()
+        route.value = Screen.Home
+    }
+    override fun onCleared() { reset() }
+}
+
 @Composable
-private fun MainScreens() {
-    var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+private fun MainScreens(session: MainState) {
+    var screen by session.route
     val context = LocalContext.current
 
     // Ask once for permission to show the "New message" notification.
@@ -106,6 +120,7 @@ private fun MainScreens() {
     }
 
     BackHandler(enabled = screen != Screen.Home) {
+        if (screen is Screen.Chat) session.editor.clear()
         screen = if (screen == Screen.Lock || screen == Screen.Backup) Screen.Settings else Screen.Home
     }
 
@@ -126,6 +141,6 @@ private fun MainScreens() {
         )
         Screen.Lock -> LockSettingsScreen(onBack = { screen = Screen.Settings })
         Screen.Backup -> BackupScreen(onBack = { screen = Screen.Settings })
-        is Screen.Chat -> ChatScreen(contactId = s.contactId, onBack = { screen = Screen.Home })
+        is Screen.Chat -> ChatScreen(contactId = s.contactId, onBack = { session.reset() }, editor = session.editor)
     }
 }

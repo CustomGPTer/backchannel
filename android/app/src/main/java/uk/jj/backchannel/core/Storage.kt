@@ -16,6 +16,7 @@ class Contact(
     val timerS: Int = 0,
     /** A small picture copied from the address book when the contact was linked, or null. */
     val photo: ByteArray? = null,
+    val timerRevision: Long = 0,
 ) {
     companion object {
         /** Invite scanned, the other phone has not been reached yet. */
@@ -40,6 +41,8 @@ class Message(
     val expireS: Int = 0,
     /** When it will be deleted. 0 = the countdown has not started. */
     val expiresAt: Long = 0,
+    val timerRevision: Long = 0,
+    val seen: Boolean = false,
 ) {
     companion object {
         const val KIND_TEXT = 1
@@ -101,18 +104,20 @@ interface Storage {
     fun contactSeen(id: Long, now: Long)
     fun contactAddUnread(id: Long, delta: Int)
     fun contactClearUnread(id: Long)
-    fun contactSetTimer(id: Long, seconds: Int)
+    fun contactSetTimer(id: Long, seconds: Int, revision: Long = 0)
     fun contactSetPhoto(id: Long, photo: ByteArray?)
     fun contactDelete(id: Long)
 
     /** Returns the new row id, or null if this message was already stored. */
     fun messageInsert(
         contactId: Long, msgId: ByteArray, outgoing: Boolean, kind: Int,
-        body: String, sentAt: Long, status: Int, expireS: Int = 0,
+        body: String, sentAt: Long, status: Int, expireS: Int = 0, timerRevision: Long = 0,
     ): Long?
 
     /** Everything shown in a chat, oldest first. */
-    fun messagesFor(contactId: Long, limit: Int): List<Message>
+    fun messagesFor(contactId: Long, limit: Int, beforeId: Long = Long.MAX_VALUE): List<Message>
+    fun messagesFrom(contactId: Long, firstId: Long): List<Message>
+    fun markVisible(contactId: Long, ids: Set<Long>, now: Long): Int
 
     /** The newest thing either person wrote or sent, for the chat-list preview. */
     fun lastWrittenFor(contactId: Long): Message?

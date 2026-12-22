@@ -145,6 +145,33 @@ abstract class StorageContract {
         assertNull(s.contactById(id)!!.photo)
     }
 
+    @Test fun olderPagesAndVisibleOnlyDeadlines() {
+        val s = make()
+        val id = s.contactInsert("reader", "Reader", false, Contact.ACTIVE, null, null, 1)
+        val keys = (0..500).map { java.nio.ByteBuffer.allocate(16).putInt(it).array() }
+        val rows = s.transaction {
+            keys.map { s.messageInsert(id, it, false, Message.KIND_TEXT, "test", 1, Message.RECEIVED, 300, 7)!! }
+        }
+        s.contactAddUnread(id, 501)
+        val newest = s.messagesFor(id, 80)
+        check(newest.map { it.id } == rows.takeLast(80))
+        check(s.messagesFor(id, 500, newest.first().id).map { it.id } == rows.dropLast(80))
+        check(s.messagesFrom(id, rows[2]).size == 499)
+        val visible = rows.takeLast(6).toSet()
+        check(s.markVisible(id, emptySet(), 999) == 0)
+        check(s.markVisible(id, visible, 1000) == 6)
+        check(s.markVisible(id, visible, 1200) == 0)
+        check(s.contactById(id)!!.unread == 495)
+        check(s.messagesFrom(id, rows.first()).all {
+            it.timerRevision == 7L && it.seen == (it.id in visible) &&
+                it.expiresAt == if (it.id in visible) 301000L else 0L
+        })
+        check(s.deleteExpired(301000) == 6)
+        check(s.messagesFrom(id, rows.first()).size == 495)
+        check(s.messageInsert(id, keys.last(), false, Message.KIND_TEXT, "retry", 1, Message.RECEIVED, 300) == null)
+        check(s.messageInsert(id, keys.last(), true, Message.KIND_TEXT, "mine", 1, Message.QUEUED) != null)
+    }
+
     @Test fun disappearingMessages() {
         val s = make()
         val a = s.contactInsert(onion, "A", false, Contact.ACTIVE, null, null, 1)

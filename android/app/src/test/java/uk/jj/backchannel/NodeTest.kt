@@ -133,6 +133,31 @@ class NodeTest {
         }
     }
 
+    @Test fun concurrentCloseAndLateListenerDoNotLeakOrThrow() {
+        val alice = phone('a', "Alice")
+        val bob = phone('b', "Bob")
+        pair(alice, bob)
+        val start = java.util.concurrent.CountDownLatch(1)
+        val done = java.util.concurrent.CountDownLatch(4)
+        val errors = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+        val threads = listOf(alice, bob, alice, bob).map { peer ->
+            thread(isDaemon = true) {
+                try { start.await(); peer.close() }
+                catch (error: Throwable) { errors.add(error) }
+                finally { done.countDown() }
+            }
+        }
+        start.countDown()
+        check(done.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "Shutdown stalled" }
+        threads.forEach { it.join(1000) }
+        check(errors.isEmpty()) { "Concurrent shutdown failed: $errors" }
+        check(alice.server.isClosed && bob.server.isClosed)
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { late ->
+            alice.node.serve(late)
+            check(late.isClosed)
+        }
+    }
+
     @Test fun scanningACodeAddsEachPersonToTheOther() {
         val alice = phone('a', "Alice")
         val bob = phone('b', "Bob")
@@ -170,7 +195,7 @@ class NodeTest {
             from.node.sendText(from.contact(to)!!.id, "message $i")
             await("message $i to arrive") { to.texts(from).any { !it.outgoing && it.body == "message $i" } }
         }
-        alice.node.markRead(alice.contact(bob)!!.id)
+        alice.node.markRead(alice.contact(bob)!!.id, alice.texts(bob).map { it.id }.toSet())
         assertEquals(0, alice.contact(bob)!!.unread)
     }
 
@@ -494,7 +519,7 @@ class NodeTest {
 
         // She opens the chat. An hour later her copies are gone too, photo included.
         val photoId = alice.texts(bob).first { it.kind == Message.KIND_PHOTO }.id
-        alice.node.markRead(toBob)
+        alice.node.markRead(toBob, alice.texts(bob).map { it.id }.toSet())
         clock.addAndGet(3_599_000L)
         alice.node.sweep()
         assertEquals(3, alice.texts(bob).size)
@@ -508,7 +533,7 @@ class NodeTest {
         await("Bob's phone to see it turned off") { bob.contact(alice)!!.timerS == 0 }
         bob.node.sendText(toAlice, "this one stays")
         await("delivery") { alice.texts(bob).any { it.body == "this one stays" } }
-        alice.node.markRead(toBob)
+        alice.node.markRead(toBob, alice.texts(bob).map { it.id }.toSet())
         clock.addAndGet(30L * 24 * 3_600_000)
         alice.node.sweep(); bob.node.sweep()
         assertTrue(alice.texts(bob).any { it.body == "this one stays" })

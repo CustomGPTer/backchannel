@@ -11,7 +11,7 @@ Private messages, phone to phone. No server.
   secure hardware.
 - **Android 10 and newer.**
 
-Version 0.3.1 has:
+Version 0.3.2 has:
 
 - setup and lock, encrypted storage, Tor, adding a contact by QR code or pasted invite,
   text messages both ways with on-phone queueing;

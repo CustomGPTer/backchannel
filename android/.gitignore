@@ -9,3 +9,7 @@ keys/
 signing.properties
 .idea/
 *.iml
+.kotlin/
+keystore.properties
+robolectric-deps/
+shots/

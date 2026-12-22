@@ -14,6 +14,7 @@ class MemStorage : Storage {
     private val contacts = LinkedHashMap<Long, Contact>()
     private val messages = ArrayList<Message>()
     private val attachments = HashMap<Long, Pair<Attachment, ByteArray>>()
+    private val expired = HashMap<Long, TreeMap<Long, String>>()
     private var nextContact = 1L
     private var nextMessage = 1L
 
@@ -23,6 +24,7 @@ class MemStorage : Storage {
         kv.forEach { (k, v) -> c.kv[k] = v.copyOf() }
         c.invites.putAll(invites)
         c.contacts.putAll(contacts)
+        expired.forEach { (k, v) -> c.expired[k] = TreeMap(v) }
         c.messages.addAll(messages)
         attachments.forEach { (k, v) -> c.attachments[k] = v.first to v.second.copyOf() }
         c.nextContact = nextContact
@@ -53,11 +55,11 @@ class MemStorage : Storage {
     private fun Contact.with(
         name: String = this.name, customName: Boolean = this.customName, state: Int = this.state,
         identityKey: ByteArray? = this.identityKey, lastSeenAt: Long = this.lastSeenAt, unread: Int = this.unread,
-        timerS: Int = this.timerS, photo: ByteArray? = this.photo,
-    ) = Contact(id, onion, name, customName, state, identityKey, pendingToken, createdAt, lastSeenAt, unread, timerS, photo)
+        timerS: Int = this.timerS, photo: ByteArray? = this.photo, timerRevision: Long = this.timerRevision,
+    ) = Contact(id, onion, name, customName, state, identityKey, pendingToken, createdAt, lastSeenAt, unread, timerS, photo, timerRevision)
 
-    private fun Message.with(status: Int = this.status, expiresAt: Long = this.expiresAt) =
-        Message(id, contactId, msgId, outgoing, kind, body, sentAt, status, expireS, expiresAt)
+    private fun Message.with(status: Int = this.status, expiresAt: Long = this.expiresAt, seen: Boolean = this.seen) =
+        Message(id, contactId, msgId, outgoing, kind, body, sentAt, status, expireS, expiresAt, timerRevision, seen)
 
     @Synchronized override fun contactInsert(
         onion: String, name: String, customName: Boolean, state: Int,
@@ -89,28 +91,45 @@ class MemStorage : Storage {
     @Synchronized override fun contactClearUnread(id: Long) {
         contacts[id]?.let { contacts[id] = it.with(unread = 0) }
     }
-    @Synchronized override fun contactSetTimer(id: Long, seconds: Int) {
-        contacts[id]?.let { contacts[id] = it.with(timerS = seconds) }
+    @Synchronized override fun contactSetTimer(id: Long, seconds: Int, revision: Long) {
+        contacts[id]?.let { contacts[id] = it.with(timerS = seconds, timerRevision = revision) }
     }
     @Synchronized override fun contactSetPhoto(id: Long, photo: ByteArray?) {
-        contacts[id]?.let { contacts[id] = Contact(it.id, it.onion, it.name, it.customName, it.state, it.identityKey, it.pendingToken, it.createdAt, it.lastSeenAt, it.unread, it.timerS, photo) }
+        contacts[id]?.let { contacts[id] = Contact(it.id, it.onion, it.name, it.customName, it.state, it.identityKey, it.pendingToken, it.createdAt, it.lastSeenAt, it.unread, it.timerS, photo, it.timerRevision) }
     }
     @Synchronized override fun contactDelete(id: Long) {
         contacts.remove(id)
+        expired.remove(id)
         messages.filter { it.contactId == id }.forEach { attachments.remove(it.id) }
         messages.removeAll { it.contactId == id }
     }
 
     @Synchronized override fun messageInsert(
-        contactId: Long, msgId: ByteArray, outgoing: Boolean, kind: Int, body: String, sentAt: Long, status: Int, expireS: Int,
+        contactId: Long, msgId: ByteArray, outgoing: Boolean, kind: Int, body: String, sentAt: Long, status: Int, expireS: Int, timerRevision: Long,
     ): Long? {
+        if (!outgoing && expired[contactId]?.containsValue(hex(msgId)) == true) return null
         if (messages.any { it.contactId == contactId && it.outgoing == outgoing && it.msgId.contentEquals(msgId) }) return null
         val id = nextMessage++
-        messages += Message(id, contactId, msgId.copyOf(), outgoing, kind, body, sentAt, status, expireS, 0)
+        messages += Message(id, contactId, msgId.copyOf(), outgoing, kind, body, sentAt, status, expireS, 0, timerRevision)
         return id
     }
-    @Synchronized override fun messagesFor(contactId: Long, limit: Int) =
-        messages.filter { it.contactId == contactId && it.kind in Message.SHOWN }.takeLast(limit)
+    @Synchronized override fun messagesFor(contactId: Long, limit: Int, beforeId: Long) =
+        messages.filter { it.contactId == contactId && it.id < beforeId && it.kind in Message.SHOWN }.takeLast(limit)
+    @Synchronized override fun messagesFrom(contactId: Long, firstId: Long) =
+        messages.filter { it.contactId == contactId && it.id >= firstId && it.kind in Message.SHOWN }
+    @Synchronized override fun markVisible(contactId: Long, ids: Set<Long>, now: Long): Int {
+        var count = 0
+        for (i in messages.indices) {
+            val m = messages[i]
+            if (m.contactId == contactId && m.id in ids && !m.outgoing && !m.seen && m.kind in Message.WRITTEN) {
+                val deadline = if (m.expireS > 0 && m.expiresAt == 0L) now + m.expireS * 1000L else m.expiresAt
+                messages[i] = m.with(expiresAt = deadline, seen = true)
+                count++
+            }
+        }
+        contacts[contactId]?.let { contacts[contactId] = it.with(unread = (it.unread-count).coerceAtLeast(0)) }
+        return count
+    }
     @Synchronized override fun lastWrittenFor(contactId: Long) =
         messages.lastOrNull { it.contactId == contactId && it.kind in Message.WRITTEN }
     @Synchronized override fun queuedFor(contactId: Long) =
@@ -145,7 +164,14 @@ class MemStorage : Storage {
     }
     @Synchronized override fun deleteExpired(now: Long): Int {
         val gone = messages.filter { it.expiresAt in 1..now }
-        gone.forEach { attachments.remove(it.id) }
+        gone.forEach {
+            attachments.remove(it.id)
+            if (!it.outgoing) {
+                val saved = expired.getOrPut(it.contactId) { TreeMap() }
+                saved[it.id] = hex(it.msgId)
+                while (saved.size > 1024) saved.pollFirstEntry()
+            }
+        }
         messages.removeAll(gone)
         return gone.size
     }

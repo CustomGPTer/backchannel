@@ -9,7 +9,7 @@ import java.io.IOException
 /** The readable part of a message, before it is encrypted. */
 sealed class Content {
     /** An ordinary chat message. [expireS] is the disappearing timer in force when it was written; 0 = keep. */
-    class Text(val msgId: ByteArray, val sentAt: Long, val text: String, val expireS: Int = 0) : Content()
+    class Text(val msgId: ByteArray, val sentAt: Long, val text: String, val expireS: Int = 0, val timerRevision: Long = 0) : Content()
 
     /** The first message from someone who scanned an invite: "this is me, add me". */
     class Hello(val token: ByteArray, val onion: String, val name: String) : Content()
@@ -28,10 +28,11 @@ sealed class Content {
         val caption: String,
         val data: ByteArray,
         val expireS: Int = 0,
+        val timerRevision: Long = 0,
     ) : Content()
 
     /** "I have changed this chat's disappearing-message timer." 0 = off. */
-    class Timer(val seconds: Int) : Content()
+    class Timer(val seconds: Int, val revision: Long = 0) : Content()
 
     companion object {
         private const val VERSION = 1
@@ -95,6 +96,14 @@ sealed class Content {
                     out.writeInt(c.seconds)
                 }
             }
+            // Optional trailer. v0.3.1 readers stop after the original fields.
+            val revision = when (c) {
+                is Text -> c.timerRevision
+                is Media -> c.timerRevision
+                is Timer -> c.revision
+                else -> 0L
+            }
+            if (revision > 0) out.writeLong(revision)
             out.writeByte(0x80)
             while (bytes.size() % BLOCK != 0) out.writeByte(0)
             return bytes.toByteArray()
@@ -114,7 +123,7 @@ sealed class Content {
                     val text = readString(inp, MAX_TEXT * 4)
                     // Version 0.1 did not send a timer; its messages simply end here.
                     val expire = if (inp.available() >= 4) timer(inp.readInt()) else 0
-                    Text(id, at, text, expire)
+                    Text(id, at, text, expire, revision(inp))
                 }
                 K_HELLO -> {
                     val token = ByteArray(Invite.TOKEN_LEN).also { inp.readFully(it) }
@@ -136,11 +145,18 @@ sealed class Content {
                     val n = inp.readInt()
                     if (n < 1 || n > MAX_MEDIA) throw IOException("bad media length")
                     val data = ByteArray(n).also { inp.readFully(it) }
-                    Media(id, at, type, w, h, dur, caption, data, expire)
+                    Media(id, at, type, w, h, dur, caption, data, expire, revision(inp))
                 }
-                K_TIMER -> Timer(timer(inp.readInt()))
+                K_TIMER -> Timer(timer(inp.readInt()), revision(inp))
                 else -> throw IOException("unknown kind")
             }
+        }
+
+        private fun revision(inp: DataInputStream): Long {
+            if (inp.available() == 0) return 0
+            val n = inp.readLong()
+            if (n !in 0..Long.MAX_VALUE / 2) throw IOException("bad timer revision")
+            return n
         }
 
         private fun timer(seconds: Int): Int {

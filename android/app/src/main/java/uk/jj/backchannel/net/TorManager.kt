@@ -43,6 +43,8 @@ class TorManager(private val app: Application, val status: MutableStateFlow<TorS
     private val control = Executors.newSingleThreadExecutor { r -> Thread(r, "bc-tor-control").apply { isDaemon = true } }
 
     @Volatile private var wrapper: AndroidTorWrapper? = null
+    @Volatile private var stopped = false
+    @Volatile private var started = false
     @Volatile private var hasInternet = true
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -52,9 +54,9 @@ class TorManager(private val app: Application, val status: MutableStateFlow<TorS
      * @param onAddress called with the onion address and its private key once Tor has them.
      * @param onConnected called every time Tor (re)connects to the network.
      */
-    fun start(localPort: Int, savedKey: String?, onAddress: (onion: String, key: String) -> Unit, onConnected: () -> Unit) {
+    fun start(localPort: Int, savedKey: String?, onAddress: (onion: String, key: String) -> Unit, onConnected: () -> Unit, onFailure: () -> Unit) {
         control.execute {
-            if (wrapper != null) return@execute
+            if (stopped || wrapper != null) return@execute
             status.value = TorStatus(TorStatus.Phase.STARTING)
             try {
                 socksPort = freePort()
@@ -64,8 +66,10 @@ class TorManager(private val app: Application, val status: MutableStateFlow<TorS
                     app, wakeLocks, io, eventThread, architecture(),
                     app.getDir("tor", Context.MODE_PRIVATE), socksPort, controlPort,
                 )
+                wrapper = w
                 w.setObserver(object : TorWrapper.Observer {
                     override fun onState(s: TorWrapper.TorState) {
+                        if (stopped || wrapper !== w) return
                         when (s) {
                             TorWrapper.TorState.CONNECTED -> {
                                 status.update { it.copy(phase = TorStatus.Phase.ONLINE, percent = 100, error = null) }
@@ -75,46 +79,53 @@ class TorManager(private val app: Application, val status: MutableStateFlow<TorS
                                 status.update { it.copy(phase = TorStatus.Phase.CONNECTING, error = null) }
                             TorWrapper.TorState.DISABLED ->
                                 status.update { it.copy(phase = TorStatus.Phase.NO_INTERNET) }
-                            TorWrapper.TorState.STOPPED ->
-                                status.update { it.copy(phase = TorStatus.Phase.OFF, reachable = false) }
+                            TorWrapper.TorState.STOPPED -> if (started) onFailure()
                             else -> Unit
                         }
                     }
 
                     override fun onBootstrapPercentage(percentage: Int) {
+                        if (stopped || wrapper !== w) return
                         status.update { it.copy(percent = percentage) }
                     }
 
                     override fun onHsDescriptorUpload(onion: String) {
+                        if (stopped || wrapper !== w) return
                         status.update { it.copy(reachable = true) }
                     }
 
                     override fun onClockSkewDetected(skewSeconds: Long) {
+                        if (stopped || wrapper !== w) return
                         status.update { it.copy(error = "This phone's clock looks wrong. Tor needs the right date and time.") }
                     }
                 })
                 w.start()
-                wrapper = w
+                started = true
+                if (stopped) return@execute
                 val service = w.publishHiddenService(localPort, ONION_PORT, savedKey)
                 onAddress(service.onion, service.privKey)
                 watchInternet()
                 w.enableNetwork(hasInternet)
             } catch (e: Exception) {
-                status.value = TorStatus(TorStatus.Phase.FAILED, error = e.message ?: e.javaClass.simpleName)
-                try { wrapper?.stop() } catch (_: Exception) {}
-                wrapper = null
+                if (!stopped) onFailure()
             }
         }
     }
 
     /** @param after runs once Tor has fully stopped. */
+    @Synchronized
     fun stop(after: () -> Unit = {}) {
+        if (stopped) return
+        stopped = true
         control.execute {
             unwatchInternet()
             try { wrapper?.stop() } catch (_: Exception) {}
             wrapper = null
-            status.value = TorStatus()
+            // Runtime owns the shared status. A late stop must not overwrite a newer attempt.
             try { after() } catch (_: Exception) {}
+            io.shutdown()
+            eventThread.shutdown()
+            control.shutdown()
         }
     }
 
@@ -140,7 +151,9 @@ class TorManager(private val app: Application, val status: MutableStateFlow<TorS
         networkCallback = null
     }
 
+    @Synchronized
     private fun setInternet(up: Boolean) {
+        if (stopped) return
         hasInternet = up
         control.execute {
             try {

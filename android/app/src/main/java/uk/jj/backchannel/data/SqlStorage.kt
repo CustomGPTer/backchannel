@@ -103,6 +103,7 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
         pendingToken = if (c.isNull(6)) null else c.getBlob(6),
         createdAt = c.getLong(7), lastSeenAt = c.getLong(8), unread = c.getInt(9),
         timerS = c.getInt(10), photo = if (c.isNull(11)) null else c.getBlob(11),
+        timerRevision = c.getLong(12),
     )
 
     override fun contactById(id: Long): Contact? =
@@ -146,8 +147,8 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
         db.execSQL("UPDATE contacts SET unread = 0 WHERE id = ?", arrayOf<Any?>(id))
     }
 
-    override fun contactSetTimer(id: Long, seconds: Int) {
-        db.execSQL("UPDATE contacts SET timer_s = ? WHERE id = ?", arrayOf<Any?>(seconds, id))
+    override fun contactSetTimer(id: Long, seconds: Int, revision: Long) {
+        db.execSQL("UPDATE contacts SET timer_s = ?, timer_rev = ? WHERE id = ?", arrayOf<Any?>(seconds, revision, id))
     }
 
     override fun contactSetPhoto(id: Long, photo: ByteArray?) {
@@ -161,6 +162,7 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
             db.execSQL("DELETE FROM attachment_chunks WHERE message_id IN ($mine)", arrayOf<Any?>(id))
             db.execSQL("DELETE FROM attachments WHERE message_id IN ($mine)", arrayOf<Any?>(id))
             db.execSQL("DELETE FROM messages WHERE contact_id = ?", arrayOf<Any?>(id))
+            db.execSQL("DELETE FROM expired_receipts WHERE contact_id = ?", arrayOf<Any?>(id))
             db.execSQL("DELETE FROM contacts WHERE id = ?", arrayOf<Any?>(id))
         }
     }
@@ -169,8 +171,13 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
 
     override fun messageInsert(
         contactId: Long, msgId: ByteArray, outgoing: Boolean, kind: Int,
-        body: String, sentAt: Long, status: Int, expireS: Int,
+        body: String, sentAt: Long, status: Int, expireS: Int, timerRevision: Long,
     ): Long? {
+        // The receiver runs this check and insert in one transaction with its unread updates.
+        if (!outgoing && kind in Message.WRITTEN && db.query(
+                "SELECT 1 FROM expired_receipts WHERE contact_id = ? AND msg_id = ?",
+                arrayOf<Any?>(contactId, msgId),
+            ).use { it.moveToFirst() }) return null
         val v = ContentValues().apply {
             put("contact_id", contactId)
             put("msg_id", msgId)
@@ -180,6 +187,7 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
             put("sent_at", sentAt)
             put("status", status)
             put("expire_s", expireS)
+            put("timer_rev", timerRevision)
         }
         val id = db.insert("messages", SQLiteDatabase.CONFLICT_IGNORE, v)
         return if (id == -1L) null else id
@@ -189,6 +197,7 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
         id = c.getLong(0), contactId = c.getLong(1), msgId = c.getBlob(2), outgoing = c.getInt(3) != 0,
         kind = c.getInt(4), body = c.getString(5), sentAt = c.getLong(6), status = c.getInt(7),
         expireS = c.getInt(8), expiresAt = c.getLong(9),
+        timerRevision = c.getLong(10), seen = c.getInt(11) != 0,
     )
 
     private fun messages(sql: String, args: Array<Any?>): List<Message> =
@@ -198,11 +207,38 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
             out
         }
 
-    override fun messagesFor(contactId: Long, limit: Int): List<Message> = messages(
-        "SELECT * FROM (SELECT $MESSAGE_COLS FROM messages WHERE contact_id = ? AND kind IN ($SHOWN) " +
+    override fun messagesFor(contactId: Long, limit: Int, beforeId: Long): List<Message> = messages(
+        "SELECT * FROM (SELECT $MESSAGE_COLS FROM messages WHERE contact_id = ? AND id < ? AND kind IN ($SHOWN) " +
             "ORDER BY id DESC LIMIT ?) ORDER BY id ASC",
-        arrayOf(contactId, limit),
+        arrayOf(contactId, beforeId, limit),
     )
+
+    override fun messagesFrom(contactId: Long, firstId: Long): List<Message> = messages(
+        "SELECT $MESSAGE_COLS FROM messages WHERE contact_id = ? AND id >= ? AND kind IN ($SHOWN) ORDER BY id",
+        arrayOf(contactId, firstId),
+    )
+
+    override fun markVisible(contactId: Long, ids: Set<Long>, now: Long): Int {
+        if (ids.isEmpty()) return 0
+        return transaction {
+            val count = db.compileStatement(
+                "UPDATE messages SET seen=1, expires_at=CASE WHEN expire_s>0 AND expires_at=0 " +
+                    "THEN ? + expire_s * 1000 ELSE expires_at END " +
+                    "WHERE contact_id=? AND id=? AND seen=0 AND outgoing=0 AND kind IN ($WRITTEN)",
+            ).use { st ->
+                st.bindLong(1, now)
+                st.bindLong(2, contactId)
+                ids.sumOf { id ->
+                    st.bindLong(3, id)
+                    st.executeUpdateDelete()
+                }
+            }
+            if (count > 0) db.execSQL(
+                "UPDATE contacts SET unread=max(0,unread-?) WHERE id=?", arrayOf<Any?>(count, contactId),
+            )
+            count
+        }
+    }
 
     override fun lastWrittenFor(contactId: Long): Message? = messages(
         "SELECT $MESSAGE_COLS FROM messages WHERE contact_id = ? AND kind IN ($WRITTEN) ORDER BY id DESC LIMIT 1",
@@ -256,6 +292,23 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
 
     override fun deleteExpired(now: Long): Int = transaction {
         val gone = "SELECT id FROM messages WHERE expires_at > 0 AND expires_at <= ?"
+        // Only remember opaque IDs, never the deleted text or media. A sender processes its
+        // queue in order, so the outstanding retry always concerns the newest incoming ID.
+        val affected = db.query(
+            "SELECT DISTINCT contact_id FROM messages WHERE outgoing=0 AND id IN ($gone)", arrayOf<Any?>(now),
+        ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getLong(0)) } }
+        if (affected.isNotEmpty()) {
+            db.execSQL(
+                "INSERT OR IGNORE INTO expired_receipts (contact_id, msg_id, original_id) " +
+                    "SELECT contact_id, msg_id, id FROM messages WHERE outgoing=0 AND id IN ($gone)",
+                arrayOf<Any?>(now),
+            )
+            for (contact in affected) db.execSQL(
+                "DELETE FROM expired_receipts WHERE contact_id=? AND original_id < " +
+                    "(SELECT original_id FROM expired_receipts WHERE contact_id=? ORDER BY original_id DESC LIMIT 1 OFFSET 1023)",
+                arrayOf<Any?>(contact, contact),
+            )
+        }
         db.execSQL("DELETE FROM attachment_chunks WHERE message_id IN ($gone)", arrayOf<Any?>(now))
         db.execSQL("DELETE FROM attachments WHERE message_id IN ($gone)", arrayOf<Any?>(now))
         db.compileStatement("DELETE FROM messages WHERE expires_at > 0 AND expires_at <= ?").use {
@@ -368,7 +421,8 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
     fun restore(inp: DataInputStream) {
         transaction {
             if (inp.readInt() != DUMP_FORMAT) throw IOException("This backup is in a format this version cannot read.")
-            if (inp.readInt() > VERSION) throw IOException("This backup was made by a newer version of Backchannel. Update the app first.")
+            val dumpVersion = inp.readInt()
+            if (dumpVersion > VERSION) throw IOException("This backup was made by a newer version of Backchannel. Update the app first.")
             val known = tables().associateWith { columns(it) }
             while (true) {
                 val table = str(inp, 64)
@@ -401,6 +455,7 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
                     }
                 }
             }
+            if (dumpVersion < 3) recoverSeen(db)
         }
     }
 
@@ -432,12 +487,12 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
 
     companion object {
         const val FILE = "backchannel.db"
-        private const val VERSION = 2
+        private const val VERSION = 3
         private const val DUMP_FORMAT = 1
         private const val CHUNK = 256 * 1024
         private const val CONTACT_COLS =
-            "id, onion, name, custom_name, state, identity_key, pending_token, created_at, last_seen_at, unread, timer_s, photo"
-        private const val MESSAGE_COLS = "id, contact_id, msg_id, outgoing, kind, body, sent_at, status, expire_s, expires_at"
+            "id, onion, name, custom_name, state, identity_key, pending_token, created_at, last_seen_at, unread, timer_s, photo, timer_rev"
+        private const val MESSAGE_COLS = "id, contact_id, msg_id, outgoing, kind, body, sent_at, status, expire_s, expires_at, timer_rev, seen"
         private val SHOWN = Message.SHOWN.joinToString(",")
         private val WRITTEN = Message.WRITTEN.joinToString(",")
 
@@ -470,15 +525,44 @@ class SqlStorage(private val helper: SupportSQLiteOpenHelper) : Storage, Closeab
                 "data BLOB NOT NULL, PRIMARY KEY (message_id, seq))",
         )
 
+        internal val UPGRADE_TO_V3 = listOf(
+            "ALTER TABLE contacts ADD COLUMN timer_rev INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE messages ADD COLUMN timer_rev INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE messages ADD COLUMN seen INTEGER NOT NULL DEFAULT 0",
+            "CREATE TABLE expired_receipts (contact_id INTEGER NOT NULL, msg_id BLOB NOT NULL, " +
+                "original_id INTEGER NOT NULL, PRIMARY KEY(contact_id, msg_id))",
+            "CREATE INDEX receipt_order ON expired_receipts (contact_id, original_id)",
+        )
+
+        // Older releases only stored a per-contact count. Those unread rows were the
+        // most recent incoming messages because opening a chat marked every row read.
+        private fun recoverSeen(db: SupportSQLiteDatabase) {
+            db.execSQL("UPDATE messages SET seen=1 WHERE outgoing=0 AND kind IN ($WRITTEN)")
+            db.query("SELECT id, unread FROM contacts WHERE unread>0").use { rows ->
+                while (rows.moveToNext()) db.execSQL(
+                    "UPDATE messages SET seen=0 WHERE id IN (SELECT id FROM messages WHERE contact_id=? " +
+                        "AND outgoing=0 AND kind IN ($WRITTEN) AND expires_at=0 ORDER BY id DESC LIMIT ?)",
+                    arrayOf<Any?>(rows.getLong(0), rows.getInt(1)),
+                )
+            }
+            // A legacy timed row without a deadline has never started counting.
+            db.execSQL("UPDATE messages SET seen=0 WHERE outgoing=0 AND expire_s>0 AND expires_at=0")
+        }
+
         fun open(context: Context, name: String?, factory: SupportSQLiteOpenHelper.Factory): SqlStorage {
             val callback = object : SupportSQLiteOpenHelper.Callback(VERSION) {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     for (sql in SCHEMA_V1) db.execSQL(sql)
                     for (sql in UPGRADE_TO_V2) db.execSQL(sql)
+                    for (sql in UPGRADE_TO_V3) db.execSQL(sql)
                 }
 
                 override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
                     if (oldVersion < 2) for (sql in UPGRADE_TO_V2) db.execSQL(sql)
+                    if (oldVersion < 3) {
+                        for (sql in UPGRADE_TO_V3) db.execSQL(sql)
+                        recoverSeen(db)
+                    }
                 }
 
                 override fun onOpen(db: SupportSQLiteDatabase) {

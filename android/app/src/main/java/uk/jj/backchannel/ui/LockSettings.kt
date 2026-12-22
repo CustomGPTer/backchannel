@@ -57,7 +57,7 @@ import uk.jj.backchannel.vault.Vault
 fun LockSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val currentIsPin = remember { Runtime.vault().lockType() == Vault.LOCK_PIN }
+    var currentIsPin by remember { mutableStateOf(Runtime.vault().lockType() == Vault.LOCK_PIN) }
     val currentWord = if (currentIsPin) "PIN" else "passphrase"
 
     Scaffold(
@@ -142,8 +142,8 @@ fun LockSettingsScreen(onBack: () -> Unit) {
             var changeNote by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
             SecretField(old, { old = it; changeNote = null }, currentIsPin, "Current $currentWord", enabled = !changeBusy, imeAction = ImeAction.Next)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = newIsPin, onClick = { newIsPin = true; new = ""; again = "" }, label = { Text("New PIN") })
-                FilterChip(selected = !newIsPin, onClick = { newIsPin = false; new = ""; again = "" }, label = { Text("New passphrase") })
+                FilterChip(enabled = !changeBusy, selected = newIsPin, onClick = { newIsPin = true; new = ""; again = "" }, label = { Text("New PIN") })
+                FilterChip(enabled = !changeBusy, selected = !newIsPin, onClick = { newIsPin = false; new = ""; again = "" }, label = { Text("New passphrase") })
             }
             val rating = if (newIsPin) Strength.ratePin(new) else Strength.ratePassphrase(new)
             SecretField(new, { new = it; changeNote = null }, newIsPin, if (newIsPin) "New PIN" else "New passphrase", enabled = !changeBusy, imeAction = ImeAction.Next)
@@ -172,7 +172,12 @@ fun LockSettingsScreen(onBack: () -> Unit) {
                                 }
                             }
                             changeBusy = false
-                            if (changeNote?.first == true) { old = ""; new = ""; again = "" }
+                            if (changeNote?.first == true) {
+                                currentIsPin = newIsPin
+                                old = ""
+                                new = ""
+                                again = ""
+                            }
                         }
                     },
                 ) { Text("Change") }
@@ -189,11 +194,11 @@ fun LockSettingsScreen(onBack: () -> Unit) {
             var duressSet by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { duressSet = withContext(Dispatchers.IO) { Runtime.hasDuress() } }
             Text(if (duressSet) "A duress ${if (currentIsPin) "PIN" else "passphrase"} is set." else "None set.", fontWeight = FontWeight.SemiBold)
-            var dCurrent by remember { mutableStateOf("") }
-            var dNew by remember { mutableStateOf("") }
-            var dAgain by remember { mutableStateOf("") }
+            var dCurrent by remember(currentIsPin) { mutableStateOf("") }
+            var dNew by remember(currentIsPin) { mutableStateOf("") }
+            var dAgain by remember(currentIsPin) { mutableStateOf("") }
             var dBusy by remember { mutableStateOf(false) }
-            var dNote by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+            var dNote by remember(currentIsPin) { mutableStateOf<Pair<Boolean, String>?>(null) }
             SecretField(dCurrent, { dCurrent = it; dNote = null }, currentIsPin, "Your real $currentWord", enabled = !dBusy, imeAction = ImeAction.Next)
             SecretField(dNew, { dNew = it; dNote = null }, currentIsPin, "Duress ${if (currentIsPin) "PIN" else "passphrase"}", enabled = !dBusy, imeAction = ImeAction.Next)
             SecretField(dAgain, { dAgain = it; dNote = null }, currentIsPin, "Duress one again", enabled = !dBusy)
@@ -268,7 +273,7 @@ private fun StrengthRow(title: String, rating: String, fraction: Float, note: St
                 Text(title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 val colour = when {
                     fraction == 0f -> MaterialTheme.colorScheme.onSurfaceVariant
-                    fraction <= 0.4f -> Color(0xFFE0A030)
+                    fraction <= 0.4f -> fairColour()
                     else -> MaterialTheme.colorScheme.primary
                 }
                 Text(rating, style = MaterialTheme.typography.labelLarge, color = colour)

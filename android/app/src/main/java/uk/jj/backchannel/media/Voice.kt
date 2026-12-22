@@ -102,7 +102,24 @@ object VoicePlayer {
     /** The message being played, or null. */
     val playing = MutableStateFlow<Long?>(null)
 
+    val paused = MutableStateFlow(false)
     private var player: MediaPlayer? = null
+    private var prepared = false
+
+    /** Keep the decoder and its position alive, including a pause during preparation. */
+    fun pauseOrResume(messageId: Long) {
+        val p = player ?: return
+        if (playing.value != messageId) return
+        try {
+            val pause = !paused.value
+            if (prepared) {
+                if (pause) p.pause() else p.start()
+            }
+            paused.value = pause
+        } catch (_: IllegalStateException) {
+            stop()
+        }
+    }
 
     fun positionMs(): Int = try {
         player?.currentPosition ?: 0
@@ -110,11 +127,9 @@ object VoicePlayer {
         0
     }
 
-    /** Starts this voice note, or stops it if it is the one already playing. */
-    fun toggle(messageId: Long, audio: ByteArray) {
-        val wasPlaying = playing.value == messageId
+    fun play(messageId: Long, audio: ByteArray) {
+        if (playing.value == messageId) return
         stop()
-        if (wasPlaying) return
         val p = MediaPlayer()
         try {
             p.setAudioAttributes(
@@ -124,10 +139,13 @@ object VoicePlayer {
                     .build(),
             )
             p.setDataSource(Memory(audio))
-            p.setOnCompletionListener { stop() }
-            p.setOnErrorListener { _, _, _ -> stop(); true }
+            p.setOnCompletionListener { if (player === p) stop() }
+            p.setOnErrorListener { _, _, _ -> if (player === p) stop(); true }
             p.setOnPreparedListener {
-                if (player === p) p.start()
+                if (player === p) {
+                    prepared = true
+                    if (!paused.value) try { p.start() } catch (_: IllegalStateException) { stop() }
+                }
             }
             player = p
             playing.value = messageId
@@ -141,6 +159,8 @@ object VoicePlayer {
 
     fun stop() {
         val p = player
+        prepared = false
+        paused.value = false
         player = null
         playing.value = null
         if (p != null) {

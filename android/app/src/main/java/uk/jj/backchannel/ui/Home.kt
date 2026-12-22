@@ -120,6 +120,9 @@ fun HomeScreen(onOpenChat: (Long) -> Unit, onAdd: () -> Unit, onSettings: () -> 
             }
             tor.error?.let { msg ->
                 item { Notice(msg) }
+                if (tor.phase == uk.jj.backchannel.net.TorStatus.Phase.FAILED) {
+                    item { Button(onClick = { Runtime.retryNetwork() }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Retry") } }
+                }
             }
             if (list != null && list.isEmpty()) {
                 item {

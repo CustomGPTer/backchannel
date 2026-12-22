@@ -140,6 +140,9 @@ fun SettingsScreen(onBack: () -> Unit, onLock: () -> Unit = {}, onBackup: () -> 
             HorizontalDivider()
             Heading("Connection")
             TorStatusLine(tor)
+            if (tor.phase == uk.jj.backchannel.net.TorStatus.Phase.FAILED) {
+                Button(onClick = { Runtime.retryNetwork() }) { Text("Retry") }
+            }
             tor.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
             HorizontalDivider()

@@ -47,6 +47,7 @@ class Node(
     interface Events {
         /** Something on screen may need redrawing. */
         fun onChanged() {}
+        fun onExpired() {}
         fun onIncomingText(contactId: Long) {}
         fun onContactAdded(contactId: Long) {}
     }
@@ -164,10 +165,12 @@ class Node(
     fun sendText(contactId: Long, text: String) {
         val body = text.trim()
         if (body.isEmpty()) return
-        val timer = storage.contactById(contactId)?.timerS ?: return
-        // Long text is split so every piece fits comfortably in one encrypted message.
-        for (part in body.chunked(Content.MAX_TEXT)) {
-            storage.messageInsert(contactId, Bytes.random(16), true, Message.KIND_TEXT, part, now(), Message.QUEUED, timer)
+        storage.transaction {
+            val c = storage.contactById(contactId) ?: return@transaction
+            for (part in body.messageParts()) {
+                storage.messageInsert(contactId, Bytes.random(16), true, Message.KIND_TEXT, part, now(), Message.QUEUED,
+                    c.timerS, c.timerRevision)
+            }
         }
         events.onChanged()
         ensureWorker(contactId)
@@ -177,11 +180,12 @@ class Node(
     fun sendMedia(contactId: Long, type: Int, data: ByteArray, width: Int, height: Int, durationMs: Int, caption: String = "") {
         require(type == Content.MEDIA_PHOTO || type == Content.MEDIA_VOICE)
         require(data.isNotEmpty() && data.size <= Content.MAX_MEDIA) { "That is too large to send." }
-        val timer = storage.contactById(contactId)?.timerS ?: return
         val kind = if (type == Content.MEDIA_PHOTO) Message.KIND_PHOTO else Message.KIND_VOICE
         storage.transaction {
+            val c = storage.contactById(contactId) ?: return@transaction
             val id = storage.messageInsert(
-                contactId, Bytes.random(16), true, kind, caption.trim().take(Content.MAX_TEXT), now(), Message.QUEUED, timer,
+                contactId, Bytes.random(16), true, kind, caption.trim().completePrefix(Content.MAX_TEXT), now(), Message.QUEUED,
+                c.timerS, c.timerRevision,
             ) ?: return@transaction
             storage.attachmentPut(id, width, height, durationMs, data)
         }
@@ -195,32 +199,30 @@ class Node(
      */
     fun setTimer(contactId: Long, seconds: Int) {
         val s = seconds.coerceIn(0, Content.MAX_TIMER_S)
-        val c = storage.contactById(contactId) ?: return
-        if (c.timerS == s) return
         storage.transaction {
-            storage.contactSetTimer(contactId, s)
+            val c = storage.contactById(contactId) ?: return@transaction
+            if (c.timerS == s) return@transaction
+            val revision = nextTimerRevision(c.timerRevision)
+            storage.contactSetTimer(contactId, s, revision)
             storage.messageInsert(contactId, Bytes.random(16), true, Message.KIND_NOTE, s.toString(), now(), Message.DELIVERED)
-            storage.messageInsert(contactId, Bytes.random(16), true, Message.KIND_TIMER, s.toString(), now(), Message.QUEUED)
+            storage.messageInsert(contactId, Bytes.random(16), true, Message.KIND_TIMER, s.toString(), now(), Message.QUEUED, timerRevision = revision)
         }
         events.onChanged()
         ensureWorker(contactId)
     }
 
-    /**
-     * Called when a chat is on screen: clears the unread count and starts the countdown on any
-     * received disappearing messages, which only begin to count once they have been seen.
-     */
-    fun markRead(contactId: Long) {
-        val c = storage.contactById(contactId) ?: return
-        val started = storage.messagesStartExpiryOnRead(contactId, now())
-        if (c.unread != 0) storage.contactClearUnread(contactId)
-        if (c.unread != 0 || started > 0) events.onChanged()
+    /** Only rows displayed in an unobscured, foreground chat count as read. */
+    fun markRead(contactId: Long, visibleIds: Set<Long>) {
+        if (!closed && storage.markVisible(contactId, visibleIds, now()) > 0) events.onChanged()
     }
 
     /** Deletes messages whose disappearing timer has run out. Called every few seconds while the app is open. */
     fun sweep() {
         if (closed) return
-        if (storage.deleteExpired(now()) > 0) events.onChanged()
+        if (storage.deleteExpired(now()) > 0) {
+            events.onExpired()
+            events.onChanged()
+        }
     }
 
     /** Copies a name and picture from the phone's address book onto a contact. Nothing is sent anywhere. */
@@ -244,6 +246,7 @@ class Node(
     private fun ensureWorker(contactId: Long) {
         if (closed) return
         synchronized(workers) {
+            if (closed) return
             val existing = workers[contactId]
             if (existing != null) {
                 existing.poke()
@@ -454,7 +457,7 @@ class Node(
 
     private fun deliver(conn: Conn, contact: Contact, self: String, m: Message) {
         val content: Content = when (m.kind) {
-            Message.KIND_TEXT -> Content.Text(m.msgId, m.sentAt, m.body, m.expireS)
+            Message.KIND_TEXT -> Content.Text(m.msgId, m.sentAt, m.body, m.expireS, m.timerRevision)
             Message.KIND_PHOTO, Message.KIND_VOICE -> {
                 val info = storage.attachmentInfo(m.id)
                 val data = storage.attachmentData(m.id)
@@ -464,9 +467,9 @@ class Node(
                     return
                 }
                 val type = if (m.kind == Message.KIND_PHOTO) Content.MEDIA_PHOTO else Content.MEDIA_VOICE
-                Content.Media(m.msgId, m.sentAt, type, info.width, info.height, info.durationMs, m.body, data, m.expireS)
+                Content.Media(m.msgId, m.sentAt, type, info.width, info.height, info.durationMs, m.body, data, m.expireS, m.timerRevision)
             }
-            Message.KIND_TIMER -> Content.Timer(m.body.toIntOrNull() ?: 0)
+            Message.KIND_TIMER -> Content.Timer(m.body.toIntOrNull() ?: 0, m.timerRevision)
             Message.KIND_HELLO -> Content.Hello(contact.pendingToken ?: ByteArray(Invite.TOKEN_LEN), self, profileName)
             Message.KIND_PROFILE -> Content.Profile(profileName)
             else -> {
@@ -518,7 +521,12 @@ class Node(
     // ------------------------------------------------------------------ incoming
 
     /** Starts answering connections that Tor passes on from this phone's onion address. */
+    @Synchronized
     fun serve(server: ServerSocket) {
+        if (closed) {
+            try { server.close() } catch (_: IOException) {}
+            return
+        }
         this.server = server
         pool.execute {
             while (!closed) {
@@ -638,8 +646,7 @@ class Node(
 
         val after = ArrayList<() -> Unit>()
         val code = synchronized(lock) { receive(from, kind, cipherBytes, self, after) }
-        ack(conn, code)
-        for (f in after) f()
+        acknowledgeStored(after) { ack(conn, code) }
         return code != Wire.ACK_REFUSED
     }
 
@@ -701,50 +708,45 @@ class Node(
             return Wire.ACK_UNREADABLE
         }
 
-        storage.contactSeen(contact.id, now())
-        if (contact.state != Contact.ACTIVE) storage.contactSetState(contact.id, Contact.ACTIVE)
-        when (content) {
-            is Content.Text -> {
-                val text = content.text.take(Content.MAX_TEXT)
-                val sentAt = minOf(content.sentAt, now())
-                val fresh = storage.messageInsert(
-                    contact.id, content.msgId, false, Message.KIND_TEXT, text, sentAt, Message.RECEIVED, content.expireS,
-                )
-                if (fresh != null) {
-                    adoptTimer(contact, content.expireS)
-                    storage.contactAddUnread(contact.id, 1)
-                    after += { events.onIncomingText(contact.id) }
-                }
-            }
-            is Content.Media -> {
-                val kind = if (content.type == Content.MEDIA_PHOTO) Message.KIND_PHOTO else Message.KIND_VOICE
-                val sentAt = minOf(content.sentAt, now())
-                val fresh = storage.transaction {
-                    val id = storage.messageInsert(
-                        contact.id, content.msgId, false, kind, content.caption.take(Content.MAX_TEXT),
-                        sentAt, Message.RECEIVED, content.expireS,
+        storage.transaction {
+            storage.contactSeen(contact.id, now())
+            if (contact.state != Contact.ACTIVE) storage.contactSetState(contact.id, Contact.ACTIVE)
+            when (content) {
+                is Content.Text -> {
+                    val text = content.text.completePrefix(Content.MAX_TEXT)
+                    val sentAt = minOf(content.sentAt, now())
+                    val fresh = storage.messageInsert(
+                        contact.id, content.msgId, false, Message.KIND_TEXT, text, sentAt, Message.RECEIVED, content.expireS,
                     )
-                    if (id != null) storage.attachmentPut(id, content.width, content.height, content.durationMs, content.data)
-                    id
+                    if (fresh != null) {
+                        storage.applyTimer(contact.id, content.expireS, content.timerRevision, false, now())
+                        storage.contactAddUnread(contact.id, 1)
+                        after += { events.onIncomingText(contact.id) }
+                    }
                 }
-                if (fresh != null) {
-                    adoptTimer(contact, content.expireS)
-                    storage.contactAddUnread(contact.id, 1)
-                    after += { events.onIncomingText(contact.id) }
+                is Content.Media -> {
+                    val kind = if (content.type == Content.MEDIA_PHOTO) Message.KIND_PHOTO else Message.KIND_VOICE
+                    val sentAt = minOf(content.sentAt, now())
+                    val fresh = storage.transaction {
+                        val id = storage.messageInsert(
+                            contact.id, content.msgId, false, kind, content.caption.completePrefix(Content.MAX_TEXT),
+                            sentAt, Message.RECEIVED, content.expireS,
+                        )
+                        if (id != null) storage.attachmentPut(id, content.width, content.height, content.durationMs, content.data)
+                        id
+                    }
+                    if (fresh != null) {
+                        storage.applyTimer(contact.id, content.expireS, content.timerRevision, false, now())
+                        storage.contactAddUnread(contact.id, 1)
+                        after += { events.onIncomingText(contact.id) }
+                    }
                 }
-            }
-            is Content.Timer -> {
-                if (contact.timerS != content.seconds) {
-                    storage.contactSetTimer(contact.id, content.seconds)
-                    storage.messageInsert(
-                        contact.id, Bytes.random(16), false, Message.KIND_NOTE, content.seconds.toString(), now(), Message.RECEIVED,
-                    )
+                is Content.Timer -> storage.applyTimer(contact.id, content.seconds, content.revision, true, now())
+                is Content.Hello -> Unit
+                is Content.Profile -> {
+                    val name = content.name.trim()
+                    if (!contact.customName && name.isNotEmpty()) storage.contactSetName(contact.id, name, false)
                 }
-            }
-            is Content.Hello -> Unit
-            is Content.Profile -> {
-                val name = content.name.trim()
-                if (!contact.customName && name.isNotEmpty()) storage.contactSetName(contact.id, name, false)
             }
         }
         after += {
@@ -755,22 +757,15 @@ class Node(
         return Wire.ACK_OK
     }
 
-    /**
-     * If a message arrives carrying a different timer from the one this phone has for the chat
-     * (because a "timer changed" notice was missed), follow the message so both phones agree.
-     */
-    private fun adoptTimer(contact: Contact, seconds: Int) {
-        if (contact.timerS == seconds) return
-        if (storage.contactById(contact.id)?.timerS == seconds) return
-        storage.contactSetTimer(contact.id, seconds)
-        storage.messageInsert(contact.id, Bytes.random(16), false, Message.KIND_NOTE, seconds.toString(), now(), Message.RECEIVED)
-    }
-
+    @Synchronized
     override fun close() {
+        if (closed) return
         closed = true
         try { server?.close() } catch (_: IOException) {}
         synchronized(workers) { workers.values.forEach { it.quit() } }
-        for (s in openSockets.toList()) {
+        // The set is concurrent. Iterate directly so a worker removing the last
+        // socket between a size check and iterator.next() cannot abort shutdown.
+        for (s in openSockets) {
             try { s.close() } catch (_: IOException) {}
         }
         openSockets.clear()

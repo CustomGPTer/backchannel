@@ -9,6 +9,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import uk.jj.backchannel.core.Backup
 import uk.jj.backchannel.core.Keys
 import uk.jj.backchannel.core.Node
+import uk.jj.backchannel.core.Maintenance
 import uk.jj.backchannel.core.Socks5
 import uk.jj.backchannel.core.Updates
 import uk.jj.backchannel.data.SqlStorage
@@ -83,7 +84,11 @@ object Runtime {
     @Volatile private var awayOnPurposeUntil = 0L
 
     private var sweeper: java.util.Timer? = null
-    private var torManager: TorManager? = null
+    @Volatile private var torManager: TorManager? = null
+    @Volatile private var retryAt = Long.MAX_VALUE
+    private var networkFailures = 0
+    private var updateRetryAt = 0L
+    private val checking = java.util.concurrent.atomic.AtomicBoolean(false)
     private var server: ServerSocket? = null
     private lateinit var app: Application
 
@@ -185,6 +190,10 @@ object Runtime {
             events = object : Node.Events {
                 override fun onChanged() = changes.update { it + 1 }
 
+                override fun onExpired() {
+                    uk.jj.backchannel.ui.Pictures.clear()
+                }
+
                 override fun onIncomingText(contactId: Long) {
                     val watching = appVisible && !screensLocked.value && openChat == contactId
                     if (!watching) Notify.message(app)
@@ -203,6 +212,10 @@ object Runtime {
         sweeper?.cancel()
         sweeper = kotlin.concurrent.timer("bc-sweep", daemon = true, initialDelay = 1_000, period = 10_000) {
             try { n.sweep() } catch (_: Exception) {}
+            if (node === n) {
+                if (android.os.SystemClock.elapsedRealtime() >= retryAt) startNetwork()
+                checkForUpdateIfDue()
+            }
         }
         NodeService.start(app)
     }
@@ -224,6 +237,9 @@ object Runtime {
         node = null
         storage = null
         torManager = null
+        retryAt = Long.MAX_VALUE
+        networkFailures = 0
+        updateRetryAt = 0
         openChat = null
         vault().destroy()
         try { n?.close() } catch (_: Exception) {}
@@ -294,10 +310,19 @@ object Runtime {
             update.value = Update.Failed("Tor is not connected yet. Try again once it says Online.")
             return
         }
+        if (!checking.compareAndSet(false, true)) return
+        try {
+            runCheck(t)
+        } finally {
+            checking.set(false)
+        }
+    }
+
+    private fun runCheck(t: TorManager) {
         update.value = Update.Checking
-        update.value = try {
+        val result = try {
             val latest = Updates.latest { host, port -> Socks5.connect(t.socksPort, host, port, 60_000) }
-            Config.setLastUpdateCheck(app, System.currentTimeMillis())
+            if (torManager === t) Config.setLastUpdateCheck(app, System.currentTimeMillis())
             when {
                 latest == null -> Update.NothingPublished
                 Updates.isNewer(latest.version, BuildConfig.VERSION_NAME) -> Update.Available(latest.version)
@@ -306,12 +331,17 @@ object Runtime {
         } catch (e: Exception) {
             Update.Failed("Could not reach torusapps.com over Tor. Try again later.")
         }
+        if (torManager === t) update.value = result
     }
 
+    @Synchronized
     private fun checkForUpdateIfDue() {
-        if (!Config.autoUpdateCheck(app)) return
-        if (System.currentTimeMillis() - Config.lastUpdateCheck(app) < 24 * 60 * 60_000L) return
-        Thread({ checkForUpdate() }, "bc-update").apply { isDaemon = true }.start()
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        if (elapsed < updateRetryAt || checking.get()) return
+        if (!Maintenance.due(System.currentTimeMillis(), Config.lastUpdateCheck(app),
+                Config.autoUpdateCheck(app), torManager?.connected == true)) return
+        updateRetryAt = elapsed + Maintenance.CHECK_RETRY
+        Thread({ if (Config.autoUpdateCheck(app)) checkForUpdate() }, "bc-update").apply { isDaemon = true }.start()
     }
 
     // ------------------------------------------------------------------ network
@@ -322,25 +352,61 @@ object Runtime {
         val n = node ?: return
         val s = storage ?: return
         if (torManager != null) return
-        val listen = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
-        server = listen
-        n.serve(listen)
+        retryAt = Long.MAX_VALUE
+        tor.value = TorStatus(TorStatus.Phase.STARTING)
         val t = TorManager(app, tor)
         torManager = t
-        val savedKey = s.kvGet(Keys.K_ONION_KEY)?.let { String(it, Charsets.US_ASCII) }
-        t.start(
-            localPort = listen.localPort,
-            savedKey = savedKey,
-            onAddress = { onion, key ->
-                s.kvPut(Keys.K_ONION_KEY, key.toByteArray(Charsets.US_ASCII))
-                n.selfOnion = onion
-                changes.update { it + 1 }
-            },
-            onConnected = {
-                n.kick()
-                checkForUpdateIfDue()
-            },
-        )
+        try {
+            val listen = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+            server = listen
+            n.serve(listen)
+            val savedKey = s.kvGet(Keys.K_ONION_KEY)?.let { String(it, Charsets.US_ASCII) }
+            t.start(
+                localPort = listen.localPort,
+                savedKey = savedKey,
+                onAddress = { onion, key ->
+                    synchronized(this) {
+                        if (torManager === t) {
+                            s.kvPut(Keys.K_ONION_KEY, key.toByteArray(Charsets.US_ASCII))
+                            n.selfOnion = onion
+                            changes.update { it + 1 }
+                        }
+                    }
+                },
+                onConnected = {
+                    synchronized(this) {
+                        if (torManager === t) {
+                            networkFailures = 0
+                            n.kick()
+                            checkForUpdateIfDue()
+                        }
+                    }
+                },
+                onFailure = { networkFailed(t) },
+            )
+        } catch (_: Exception) {
+            networkFailed(t)
+        }
+    }
+
+    @Synchronized
+    private fun networkFailed(failed: TorManager) {
+        if (torManager !== failed) return
+        torManager = null
+        try { server?.close() } catch (_: Exception) {}
+        server = null
+        failed.stop()
+        val wait = Maintenance.nextRetryMs(networkFailures++)
+        retryAt = android.os.SystemClock.elapsedRealtime() + wait
+        tor.value = TorStatus(TorStatus.Phase.FAILED,
+            error = "Could not start Tor. Trying again automatically, or tap Retry now.")
+        changes.update { it + 1 }
+    }
+
+    fun retryNetwork() {
+        if (tor.value.phase == TorStatus.Phase.FAILED) {
+            Thread({ startNetwork() }, "bc-retry").apply { isDaemon = true }.start()
+        }
     }
 
     /** Used only by the on-computer screen tests: run on a database that is already open. */
