@@ -1,7 +1,9 @@
-Backchannel 0.3.1 ties the app into TorusApps.com.
+Backchannel 0.3.2
 
-- Check for updates now reads the signed app list on torusapps.com, still through Tor. When a newer version is out, Settings says Update available and offers to open the Backchannel page. Nothing downloads inside the app.
-- Settings, About: Developed by Jonathan Jackson, Website, Source code (this repository, AGPL-3.0), More apps, Privacy policy and Email.
-- A short opening screen and an Android 12+ splash with the Backchannel icon.
+- Disappearing-message timers start only once you have actually seen the message, and an expired picture closes itself.
+- Older messages load as you scroll back through a long chat.
+- If Tor fails to start, Backchannel retries by itself, and Home, Settings and My code have a Retry button.
+- Drafts and photos waiting to be sent survive turning the screen, and pausing a voice message keeps your place.
+- Both people should update, so timer changes made at the same moment are handled the same way on each phone.
 
-Same package and signing key: installs over 0.3 and keeps everything. The source for this release is in the android folder on the main branch.
+Installs over the earlier version and keeps everything.
