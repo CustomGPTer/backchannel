@@ -1,9 +1,7 @@
-Backchannel 0.3.2
+Backchannel 0.3.3
 
-- Disappearing-message timers start only once you have actually seen the message, and an expired picture closes itself.
-- Older messages load as you scroll back through a long chat.
-- If Tor fails to start, Backchannel retries by itself, and Home, Settings and My code have a Retry button.
-- Drafts and photos waiting to be sent survive turning the screen, and pausing a voice message keeps your place.
-- Both people should update, so timer changes made at the same moment are handled the same way on each phone.
+New
+- Now in eight languages: English, French, Spanish, German, Portuguese (Brazil), Russian, Hindi and Simplified Chinese.
+- Backchannel follows your phone's language, or pick one in Settings > Language.
 
-Installs over the earlier version and keeps everything.
+Nothing else has changed. Install over your current Backchannel to keep everything.
