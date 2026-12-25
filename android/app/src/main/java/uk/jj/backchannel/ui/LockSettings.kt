@@ -1,5 +1,7 @@
 package uk.jj.backchannel.ui
 
+import uk.jj.backchannel.R
+import uk.jj.backchannel.Str
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,13 +60,12 @@ fun LockSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var currentIsPin by remember { mutableStateOf(Runtime.vault().lockType() == Vault.LOCK_PIN) }
-    val currentWord = if (currentIsPin) "PIN" else "passphrase"
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Lock", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                title = { Text(Str.t(R.string.lock), fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = Str.t(R.string.back)) } },
             )
         },
     ) { pad ->
@@ -73,29 +74,31 @@ fun LockSettingsScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // ---------------------------------------------------------------- how strong is each kind
-            Heading("How strong each lock is")
+            Heading(Str.t(R.string.how_strong_each_lock_is))
             Text(
-                "You are using a $currentWord. Whichever you use is combined with a key held in this phone's security chip, and wrong guesses are slowed down.",
+                if (currentIsPin) Str.t(R.string.you_are_using_a_pin_whichever)
+                else Str.t(R.string.you_are_using_a_passphrase_whichever),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            StrengthRow("PIN, 6 digits", "Fair", 0.4f, "1 million possibilities. Fine against someone who picks up your phone.")
-            StrengthRow("PIN, 7 or 8 digits", "Good", 0.6f, "10 to 100 million possibilities.")
-            StrengthRow("PIN, 9 digits or more", "Strong", 0.8f, "A billion or more possibilities.")
-            StrengthRow("Passphrase, four or five words", "Very strong", 1f, "Out of reach of guessing, even with the phone taken apart. Slowest to type.")
+            StrengthRow(Str.t(R.string.pin_6_digits), Str.t(R.string.fair), 0.4f, Str.t(R.string.t_1_million_possibilities_fine_against_someone))
+            StrengthRow(Str.t(R.string.pin_7_or_8_digits), Str.t(R.string.good), 0.6f, Str.t(R.string.t_10_to_100_million_possibilities))
+            StrengthRow(Str.t(R.string.pin_9_digits_or_more), Str.t(R.string.strong), 0.8f, Str.t(R.string.a_billion_or_more_possibilities))
+            StrengthRow(Str.t(R.string.passphrase_four_or_five_words), Str.t(R.string.very_strong), 1f, Str.t(R.string.out_of_reach_of_guessing_even))
             StrengthRow(
-                "Fingerprint as well", "Speed, not strength", 0f,
-                "Opens the screens while the app is running. After a restart your $currentWord is always needed. Be aware that someone could make you touch the sensor.",
+                Str.t(R.string.fingerprint_as_well), Str.t(R.string.speed_not_strength), 0f,
+                if (currentIsPin) Str.t(R.string.opens_the_screens_while_the_app)
+                else Str.t(R.string.opens_the_screens_while_the_app_2),
             )
 
             // ---------------------------------------------------------------- fingerprint
             HorizontalDivider()
-            Heading("Fingerprint")
+            Heading(Str.t(R.string.fingerprint))
             val hasSensor = remember { Fingerprint.available(context) }
             var fingerprintOn by remember { mutableStateOf(Config.fingerprint(context)) }
             var fingerprintNote by remember { mutableStateOf<String?>(null) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (hasSensor) "Open the screens with a fingerprint" else "No fingerprint is set up on this phone. Add one in the phone's own settings first.",
+                    if (hasSensor) Str.t(R.string.open_the_screens_with_a_fingerprint) else Str.t(R.string.no_fingerprint_is_set_up_on),
                     modifier = Modifier.weight(1f),
                 )
                 Switch(
@@ -109,7 +112,7 @@ fun LockSettingsScreen(onBack: () -> Unit) {
                         } else {
                             // Turning it on needs a successful scan, so it can only be enabled by a finger the phone already knows.
                             Fingerprint.ask(
-                                context, "Turn on fingerprint unlock", "Cancel",
+                                context, Str.t(R.string.turn_on_fingerprint_unlock), Str.t(R.string.cancel),
                                 onSuccess = { Config.setFingerprint(context, true); fingerprintOn = true },
                                 onCancelled = { why -> fingerprintNote = why },
                             )
@@ -121,40 +124,40 @@ fun LockSettingsScreen(onBack: () -> Unit) {
 
             // ---------------------------------------------------------------- auto-lock
             HorizontalDivider()
-            Heading("Lock the screens")
-            Text("How long the app can be out of sight before it asks for your $currentWord again. Messages keep arriving while the screens are locked.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Heading(Str.t(R.string.lock_the_screens))
+            Text(if (currentIsPin) Str.t(R.string.how_long_the_app_can_be) else Str.t(R.string.how_long_the_app_can_be_2), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             var lockAfter by remember { mutableLongStateOf(Config.lockAfterMs(context)) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((label, ms) in listOf("Straight away" to 0L, "1 minute" to 60_000L, "5 minutes" to 300_000L)) {
-                    FilterChip(selected = lockAfter == ms, onClick = { Config.setLockAfterMs(context, ms); lockAfter = ms }, label = { Text(label) })
+                for ((label, ms) in listOf(Str.t(R.string.straight_away) to 0L, Str.t(R.string.t_1_minute) to 60_000L, Str.t(R.string.t_5_minutes) to 300_000L)) {
+                    FilterChip(selected = lockAfter == ms, onClick = { Config.setLockAfterMs(context, ms); lockAfter = ms }, label = { Label(label) })
                 }
             }
-            OutlinedButton(onClick = { Runtime.lockScreens() }) { Text("Lock now") }
+            OutlinedButton(onClick = { Runtime.lockScreens() }) { Text(Str.t(R.string.lock_now)) }
 
             // ---------------------------------------------------------------- change PIN / passphrase
             HorizontalDivider()
-            Heading("Change your $currentWord")
+            Heading(if (currentIsPin) Str.t(R.string.change_your_pin) else Str.t(R.string.change_your_passphrase))
             var old by remember { mutableStateOf("") }
             var newIsPin by remember { mutableStateOf(currentIsPin) }
             var new by remember { mutableStateOf("") }
             var again by remember { mutableStateOf("") }
             var changeBusy by remember { mutableStateOf(false) }
             var changeNote by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
-            SecretField(old, { old = it; changeNote = null }, currentIsPin, "Current $currentWord", enabled = !changeBusy, imeAction = ImeAction.Next)
+            SecretField(old, { old = it; changeNote = null }, currentIsPin, if (currentIsPin) Str.t(R.string.current_pin) else Str.t(R.string.current_passphrase), enabled = !changeBusy, imeAction = ImeAction.Next)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(enabled = !changeBusy, selected = newIsPin, onClick = { newIsPin = true; new = ""; again = "" }, label = { Text("New PIN") })
-                FilterChip(enabled = !changeBusy, selected = !newIsPin, onClick = { newIsPin = false; new = ""; again = "" }, label = { Text("New passphrase") })
+                FilterChip(enabled = !changeBusy, selected = newIsPin, onClick = { newIsPin = true; new = ""; again = "" }, label = { Label(Str.t(R.string.new_pin)) })
+                FilterChip(enabled = !changeBusy, selected = !newIsPin, onClick = { newIsPin = false; new = ""; again = "" }, label = { Label(Str.t(R.string.new_passphrase)) })
             }
             val rating = if (newIsPin) Strength.ratePin(new) else Strength.ratePassphrase(new)
-            SecretField(new, { new = it; changeNote = null }, newIsPin, if (newIsPin) "New PIN" else "New passphrase", enabled = !changeBusy, imeAction = ImeAction.Next)
+            SecretField(new, { new = it; changeNote = null }, newIsPin, if (newIsPin) Str.t(R.string.new_pin) else Str.t(R.string.new_passphrase), enabled = !changeBusy, imeAction = ImeAction.Next)
             if (new.isNotEmpty()) StrengthMeter(rating)
-            SecretField(again, { again = it; changeNote = null }, newIsPin, "New one again", enabled = !changeBusy)
-            Busy(changeBusy, "Changing…") {
+            SecretField(again, { again = it; changeNote = null }, newIsPin, Str.t(R.string.new_one_again), enabled = !changeBusy)
+            Busy(changeBusy, Str.t(R.string.changing)) {
                 Button(
                     enabled = old.isNotEmpty() && rating.level >= Strength.Level.FAIR && again.isNotEmpty(),
                     onClick = {
                         if (new != again) {
-                            changeNote = false to "The two new entries don't match."
+                            changeNote = false to Str.t(R.string.the_two_new_entries_dont_match)
                             return@Button
                         }
                         changeBusy = true
@@ -162,13 +165,13 @@ fun LockSettingsScreen(onBack: () -> Unit) {
                             changeNote = withContext(Dispatchers.Default) {
                                 try {
                                     Runtime.changeSecret(old.toCharArray(), new.toCharArray(), if (newIsPin) Vault.LOCK_PIN else Vault.LOCK_PASSPHRASE)
-                                    true to "Changed. Use the new one from now on. If you wrote the old one down, destroy it."
+                                    true to Str.t(R.string.changed_use_the_new_one_from)
                                 } catch (_: WrongSecretException) {
-                                    false to "The current $currentWord is wrong."
+                                    false to (if (currentIsPin) Str.t(R.string.the_current_pin_is_wrong) else Str.t(R.string.the_current_passphrase_is_wrong))
                                 } catch (e: IllegalArgumentException) {
-                                    false to (e.message ?: "That can't be used.")
+                                    false to (e.message?.let { Words.show(it) } ?: Str.t(R.string.that_cant_be_used))
                                 } catch (e: Exception) {
-                                    false to "Could not change it: ${e.message ?: e.javaClass.simpleName}"
+                                    false to Str.f(R.string.could_not_change_it, Words.why(e))
                                 }
                             }
                             changeBusy = false
@@ -180,46 +183,47 @@ fun LockSettingsScreen(onBack: () -> Unit) {
                             }
                         }
                     },
-                ) { Text("Change") }
+                ) { Text(Str.t(R.string.change)) }
             }
             Note(changeNote)
 
             // ---------------------------------------------------------------- duress PIN
             HorizontalDivider()
-            Heading("Duress PIN")
+            Heading(Str.t(R.string.duress_pin))
             Text(
-                "A second ${if (currentIsPin) "PIN" else "passphrase"} for when you are made to unlock the app. Typing it at the lock screen wipes every message, contact and key in seconds, and the app opens as if newly installed. Nothing can be recovered afterwards, by anyone. There is no other way to trigger it, so it cannot go off by accident.",
+                if (currentIsPin) Str.t(R.string.a_second_pin_for_when_you)
+                else Str.t(R.string.a_second_passphrase_for_when_you),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             var duressSet by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { duressSet = withContext(Dispatchers.IO) { Runtime.hasDuress() } }
-            Text(if (duressSet) "A duress ${if (currentIsPin) "PIN" else "passphrase"} is set." else "None set.", fontWeight = FontWeight.SemiBold)
+            Text(if (!duressSet) Str.t(R.string.none_set) else if (currentIsPin) Str.t(R.string.a_duress_pin_is_set) else Str.t(R.string.a_duress_passphrase_is_set), fontWeight = FontWeight.SemiBold)
             var dCurrent by remember(currentIsPin) { mutableStateOf("") }
             var dNew by remember(currentIsPin) { mutableStateOf("") }
             var dAgain by remember(currentIsPin) { mutableStateOf("") }
             var dBusy by remember { mutableStateOf(false) }
             var dNote by remember(currentIsPin) { mutableStateOf<Pair<Boolean, String>?>(null) }
-            SecretField(dCurrent, { dCurrent = it; dNote = null }, currentIsPin, "Your real $currentWord", enabled = !dBusy, imeAction = ImeAction.Next)
-            SecretField(dNew, { dNew = it; dNote = null }, currentIsPin, "Duress ${if (currentIsPin) "PIN" else "passphrase"}", enabled = !dBusy, imeAction = ImeAction.Next)
-            SecretField(dAgain, { dAgain = it; dNote = null }, currentIsPin, "Duress one again", enabled = !dBusy)
+            SecretField(dCurrent, { dCurrent = it; dNote = null }, currentIsPin, if (currentIsPin) Str.t(R.string.your_real_pin) else Str.t(R.string.your_real_passphrase), enabled = !dBusy, imeAction = ImeAction.Next)
+            SecretField(dNew, { dNew = it; dNote = null }, currentIsPin, if (currentIsPin) Str.t(R.string.duress_pin) else Str.t(R.string.duress_passphrase), enabled = !dBusy, imeAction = ImeAction.Next)
+            SecretField(dAgain, { dAgain = it; dNote = null }, currentIsPin, Str.t(R.string.duress_one_again), enabled = !dBusy)
             fun saveDuress(remove: Boolean) {
                 if (!remove) {
                     val minimum = if (currentIsPin) Strength.MIN_PIN else Strength.MIN_PASSPHRASE
-                    if (dNew.length < minimum) { dNote = false to "Use at least $minimum ${if (currentIsPin) "digits" else "characters"}."; return }
-                    if (dNew != dAgain) { dNote = false to "The two duress entries don't match."; return }
+                    if (dNew.length < minimum) { dNote = false to (if (currentIsPin) Str.f(R.string.use_at_least_digits, Strength.MIN_PIN) else Str.f(R.string.use_at_least_characters, Strength.MIN_PASSPHRASE)); return }
+                    if (dNew != dAgain) { dNote = false to Str.t(R.string.the_two_duress_entries_dont_match); return }
                 }
                 dBusy = true
                 scope.launch {
                     dNote = withContext(Dispatchers.Default) {
                         try {
                             Runtime.setDuress(dCurrent.toCharArray(), if (remove) null else dNew.toCharArray())
-                            true to if (remove) "Duress ${if (currentIsPin) "PIN" else "passphrase"} removed." else "Set. Remember: typing it at the lock screen wipes everything, at once, with no warning and no undo."
+                            true to if (remove) (if (currentIsPin) Str.t(R.string.duress_pin_removed) else Str.t(R.string.duress_passphrase_removed)) else Str.t(R.string.set_remember_typing_it_at_the)
                         } catch (_: WrongSecretException) {
-                            false to "Your real $currentWord is wrong."
+                            false to (if (currentIsPin) Str.t(R.string.your_real_pin_is_wrong) else Str.t(R.string.your_real_passphrase_is_wrong))
                         } catch (e: IllegalArgumentException) {
-                            false to (e.message ?: "That can't be used.")
+                            false to (e.message?.let { Words.show(it) } ?: Str.t(R.string.that_cant_be_used))
                         } catch (e: Exception) {
-                            false to "Could not save it: ${e.message ?: e.javaClass.simpleName}"
+                            false to Str.f(R.string.could_not_save_it, Words.why(e))
                         }
                     }
                     dBusy = false
@@ -229,12 +233,12 @@ fun LockSettingsScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            Busy(dBusy, "Saving…") {
+            Busy(dBusy, Str.t(R.string.saving)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { saveDuress(remove = false) }, enabled = dCurrent.isNotEmpty() && dNew.isNotEmpty() && dAgain.isNotEmpty()) {
-                        Text(if (duressSet) "Replace" else "Set duress ${if (currentIsPin) "PIN" else "passphrase"}")
+                        Text(if (duressSet) Str.t(R.string.replace) else if (currentIsPin) Str.t(R.string.set_duress_pin) else Str.t(R.string.set_duress_passphrase))
                     }
-                    if (duressSet) OutlinedButton(onClick = { saveDuress(remove = true) }, enabled = dCurrent.isNotEmpty()) { Text("Remove") }
+                    if (duressSet) OutlinedButton(onClick = { saveDuress(remove = true) }, enabled = dCurrent.isNotEmpty()) { Text(Str.t(R.string.remove)) }
                 }
             }
             Note(dNote)
@@ -270,7 +274,7 @@ private fun StrengthRow(title: String, rating: String, fraction: Float, note: St
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Label(title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 val colour = when {
                     fraction == 0f -> MaterialTheme.colorScheme.onSurfaceVariant
                     fraction <= 0.4f -> fairColour()

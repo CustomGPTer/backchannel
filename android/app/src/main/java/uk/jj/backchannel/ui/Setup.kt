@@ -1,5 +1,7 @@
 package uk.jj.backchannel.ui
 
+import uk.jj.backchannel.R
+import uk.jj.backchannel.Str
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -90,92 +92,93 @@ fun SetupFlow() {
             0 -> {
                 Spacer(Modifier.height(24.dp))
                 Text("Backchannel", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-                Text("Private messages, phone to phone.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Text(Str.t(R.string.private_messages_phone_to_phone), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(8.dp))
-                Point("No server", "Messages go straight from your phone to theirs over the Tor network. Nothing is stored anywhere in between.")
-                Point("Encrypted end to end", "Every message is locked with the Signal Protocol before it leaves your phone. Only the person you sent it to can open it.")
-                Point("Locked on this phone", "Everything the app keeps is encrypted and opens only with your PIN or passphrase.")
-                Point("Both phones must be online", "With no server, a message waits on your phone until the other person's phone is connected, then sends itself.")
+                Point(Str.t(R.string.no_server), Str.t(R.string.messages_go_straight_from_your_phone))
+                Point(Str.t(R.string.encrypted_end_to_end), Str.t(R.string.every_message_is_locked_with_the))
+                Point(Str.t(R.string.locked_on_this_phone), Str.t(R.string.everything_the_app_keeps_is_encrypted))
+                Point(Str.t(R.string.both_phones_must_be_online), Str.t(R.string.with_no_server_a_message_waits))
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = { step = 1 }, modifier = Modifier.fillMaxWidth()) { Text("Get started") }
+                Button(onClick = { step = 1 }, modifier = Modifier.fillMaxWidth()) { Text(Str.t(R.string.get_started)) }
                 TextButton(
                     onClick = {
-                        try { chooseBackup.launch(arrayOf("*/*")) } catch (e: Exception) { error = "No file manager was found on this phone." }
+                        try { chooseBackup.launch(arrayOf("*/*")) } catch (e: Exception) { error = Str.t(R.string.no_file_manager_was_found_on) }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Restore from a backup file") }
+                ) { Text(Str.t(R.string.restore_from_a_backup_file)) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
 
             STEP_BACKUP_PASS -> {
-                Header("Backup passphrase", "Restore · step 1 of 3")
+                Header(Str.t(R.string.backup_passphrase), Str.t(R.string.restore_step_1_of_3))
                 Text(
-                    "Type the passphrase you chose when you saved the backup file. This is the file's own passphrase, not your app PIN.",
+                    Str.t(R.string.type_the_passphrase_you_chose_when),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                SecretField(backupPass, { backupPass = it; error = null }, isPin = false, label = "Backup passphrase", isError = error != null, onDone = { if (backupPass.isNotEmpty()) step = 2 })
+                SecretField(backupPass, { backupPass = it; error = null }, isPin = false, label = Str.t(R.string.backup_passphrase), isError = error != null, onDone = { if (backupPass.isNotEmpty()) step = 2 })
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Button(onClick = { error = null; step = 2 }, enabled = backupPass.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Next") }
+                Button(onClick = { error = null; step = 2 }, enabled = backupPass.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text(Str.t(R.string.next)) }
                 Text(
-                    "Next you choose a PIN or passphrase for this phone. Then remove Backchannel from the old phone: a backup must only ever be running on one.",
+                    Str.t(R.string.next_you_choose_a_pin_or),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = { back() }) { Text("Back") }
+                TextButton(onClick = { back() }) { Text(Str.t(R.string.back)) }
             }
 
             1 -> {
-                Header("Your name", "Step 1 of 3")
+                Header(Str.t(R.string.your_name), Str.t(R.string.step_1_of_3))
                 Text(
-                    "This is what people see when you add each other. It is sent only to people you add, encrypted, and never to anyone else. You can leave it blank.",
+                    Str.t(R.string.this_is_what_people_see_when),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(Content.MAX_NAME) },
-                    label = { Text("Name (optional)") },
+                    label = { Text(Str.t(R.string.name_optional)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(onClick = { step = 2 }, modifier = Modifier.fillMaxWidth()) { Text("Next") }
+                Button(onClick = { step = 2 }, modifier = Modifier.fillMaxWidth()) { Text(Str.t(R.string.next)) }
             }
 
             2 -> {
-                Header("Choose your lock", if (restoreFrom != null) "Restore · step 2 of 3" else "Step 2 of 3")
+                Header(Str.t(R.string.choose_your_lock), if (restoreFrom != null) Str.t(R.string.restore_step_2_of_3) else Str.t(R.string.step_2_of_3))
                 Text(
-                    "This opens the app and is part of the key that encrypts everything in it. Pick the kind of lock you want. The meter shows how strong your choice is as you type.",
+                    Str.t(R.string.this_opens_the_app_and_is),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = isPin, onClick = { isPin = true; secret = "" }, label = { Text("PIN") })
-                    FilterChip(selected = !isPin, onClick = { isPin = false; secret = "" }, label = { Text("Passphrase") })
+                    FilterChip(selected = isPin, onClick = { isPin = true; secret = "" }, label = { Label(Str.t(R.string.pin)) })
+                    FilterChip(selected = !isPin, onClick = { isPin = false; secret = "" }, label = { Label(Str.t(R.string.passphrase)) })
                 }
                 Text(
                     if (isPin) {
-                        "PIN: digits only, 6 or more. Quickest to type. 6 digits is rated Fair, 7 or 8 Good, 9 or more Strong."
+                        Str.t(R.string.pin_digits_only_6_or_more)
                     } else {
-                        "Passphrase: letters, numbers, anything. Slower to type but far harder to guess. Four or five unrelated words is rated Very strong."
+                        Str.t(R.string.passphrase_letters_numbers_anything_slower_to)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 val rating = if (isPin) Strength.ratePin(secret) else Strength.ratePassphrase(secret)
                 val acceptable = rating.level >= Strength.Level.FAIR
-                SecretField(secret, { secret = it }, isPin, if (isPin) "PIN" else "Passphrase", onDone = { if (acceptable) step = 3 })
+                SecretField(secret, { secret = it }, isPin, if (isPin) Str.t(R.string.pin) else Str.t(R.string.passphrase), onDone = { if (acceptable) step = 3 })
                 if (secret.isNotEmpty()) StrengthMeter(rating)
-                Button(onClick = { confirm = ""; error = null; step = 3 }, enabled = acceptable, modifier = Modifier.fillMaxWidth()) { Text("Next") }
+                Button(onClick = { confirm = ""; error = null; step = 3 }, enabled = acceptable, modifier = Modifier.fillMaxWidth()) { Text(Str.t(R.string.next)) }
             }
 
             else -> {
-                Header("Type it again", if (restoreFrom != null) "Restore · step 3 of 3" else "Step 3 of 3")
+                Header(Str.t(R.string.type_it_again), if (restoreFrom != null) Str.t(R.string.restore_step_3_of_3) else Str.t(R.string.step_3_of_3))
                 Text(
-                    "There is no reset and no recovery. If you forget this ${if (isPin) "PIN" else "passphrase"}, your messages and contacts cannot be opened by anyone, including you.",
+                    if (isPin) Str.t(R.string.there_is_no_reset_and_no)
+                    else Str.t(R.string.there_is_no_reset_and_no_2),
                     color = MaterialTheme.colorScheme.error,
                 )
                 fun finish() {
                     if (working) return
                     if (confirm != secret) {
-                        error = "That doesn't match. Try again, or go back and choose a new one."
+                        error = Str.t(R.string.that_doesnt_match_try_again_or)
                         return
                     }
                     working = true
@@ -189,15 +192,15 @@ fun SetupFlow() {
                                 if (backup == null) {
                                     Runtime.setUp(secret.toCharArray(), lockType, name.trim())
                                 } else {
-                                    val file = context.contentResolver.openInputStream(backup) ?: throw java.io.IOException("That file could not be opened.")
+                                    val file = context.contentResolver.openInputStream(backup) ?: throw java.io.IOException(Str.t(R.string.that_file_could_not_be_opened))
                                     Runtime.restore(file, backupPass.toCharArray(), secret.toCharArray(), lockType)
                                 }
                                 null
                             } catch (e: WrongSecretException) {
                                 wrongBackupPass = true
-                                e.message ?: "Wrong backup passphrase."
+                                e.message?.let { Words.show(it) } ?: Str.t(R.string.wrong_backup_passphrase)
                             } catch (e: Exception) {
-                                e.message ?: e.javaClass.simpleName
+                                Words.why(e)
                             }
                         }
                         working = false
@@ -207,20 +210,20 @@ fun SetupFlow() {
                             confirm = ""
                             step = STEP_BACKUP_PASS
                         } else if (failure != null) {
-                            error = if (backup == null) "Setup failed: $failure" else "The backup could not be restored. $failure"
+                            error = if (backup == null) Str.f(R.string.setup_failed, failure) else Str.f(R.string.the_backup_could_not_be_restored, failure)
                         }
                     }
                 }
-                SecretField(confirm, { confirm = it; error = null }, isPin, if (isPin) "PIN again" else "Passphrase again", enabled = !working, isError = error != null, onDone = { finish() })
+                SecretField(confirm, { confirm = it; error = null }, isPin, if (isPin) Str.t(R.string.pin_again) else Str.t(R.string.passphrase_again), enabled = !working, isError = error != null, onDone = { finish() })
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (working) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
-                        Text(if (restoreFrom != null) "Restoring your backup…" else "Creating your keys…")
+                        Text(if (restoreFrom != null) Str.t(R.string.restoring_your_backup) else Str.t(R.string.creating_your_keys))
                     }
                 } else {
-                    Button(onClick = { finish() }, enabled = confirm.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Finish") }
-                    TextButton(onClick = { back() }) { Text("Back") }
+                    Button(onClick = { finish() }, enabled = confirm.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text(Str.t(R.string.finish)) }
+                    TextButton(onClick = { back() }) { Text(Str.t(R.string.back)) }
                 }
             }
         }

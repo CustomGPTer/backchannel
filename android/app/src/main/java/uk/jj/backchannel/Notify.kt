@@ -21,14 +21,14 @@ object Notify {
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CH_STATUS, "Connection", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shows that Backchannel is running so messages can arrive."
+            NotificationChannel(CH_STATUS, Str.t(R.string.connection), NotificationManager.IMPORTANCE_LOW).apply {
+                description = Str.t(R.string.shows_that_backchannel_is_running_so)
                 setShowBadge(false)
             },
         )
         nm.createNotificationChannel(
-            NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Tells you a message has arrived. Never shows who it is from or what it says."
+            NotificationChannel(CH_MESSAGES, Str.t(R.string.messages), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = Str.t(R.string.tells_you_a_message_has_arrived)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
@@ -47,7 +47,7 @@ object Notify {
     fun service(context: Context, text: String): Notification =
         Notification.Builder(context, CH_STATUS)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Backchannel is running")
+            .setContentTitle(Str.t(R.string.backchannel_is_running))
             .setContentText(text)
             .setOngoing(true)
             .setContentIntent(openApp(context))
@@ -59,7 +59,7 @@ object Notify {
         val n = Notification.Builder(context, CH_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Backchannel")
-            .setContentText("New message")
+            .setContentText(Str.t(R.string.new_message))
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openApp(context))
@@ -78,8 +78,8 @@ object Notify {
         if (!allowed(context)) return
         val n = Notification.Builder(context, CH_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Backchannel is locked")
-            .setContentText("Open it and unlock to receive messages.")
+            .setContentTitle(Str.t(R.string.backchannel_is_locked))
+            .setContentText(Str.t(R.string.open_it_and_unlock_to_receive))
             .setAutoCancel(true)
             .setContentIntent(openApp(context))
             .build()

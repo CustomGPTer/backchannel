@@ -48,7 +48,7 @@ object Fingerprint {
                 },
             )
         } catch (e: Exception) {
-            onCancelled("Fingerprint is not available on this phone.")
+            onCancelled(Str.t(R.string.fingerprint_is_not_available_on_this))
         }
     }
 }

@@ -1,6 +1,7 @@
 package uk.jj.backchannel.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -26,10 +27,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import uk.jj.backchannel.R
 import uk.jj.backchannel.Runtime
+import uk.jj.backchannel.Str
 
 class MainActivity : ComponentActivity() {
     companion object { @JvmStatic var openingOff = false }
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        Str.apply(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Blocks screenshots, screen recording and the preview in the recent-apps list.
@@ -53,7 +61,7 @@ class MainActivity : ComponentActivity() {
                 var opening by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(savedInstanceState == null && !openingOff) }
                 if (opening) OpeningScreen(
                     name = "Backchannel",
-                    tagline = "Private messages over Tor",
+                    tagline = Str.t(R.string.private_messages_over_tor),
                     background = androidx.compose.ui.graphics.Color(0xFF0B1113),
                     ink = androidx.compose.ui.graphics.Color(0xFFE3EAEA),
                     accent = androidx.compose.ui.graphics.Color(0xFF5EEAD4),

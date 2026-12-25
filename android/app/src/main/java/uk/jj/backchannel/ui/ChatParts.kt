@@ -1,5 +1,7 @@
 package uk.jj.backchannel.ui
 
+import uk.jj.backchannel.R
+import uk.jj.backchannel.Str
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -123,7 +125,7 @@ fun ChatInput(
             return
         }
         val clip = recorder.finish()
-        if (clip == null) onProblem("That recording was too short.") else onSendVoice(clip)
+        if (clip == null) onProblem(Str.t(R.string.that_recording_was_too_short)) else onSendVoice(clip)
     }
 
     fun startRecording() {
@@ -133,12 +135,12 @@ fun ChatInput(
             elapsed = 0
             recording = true
         } catch (e: Exception) {
-            onProblem("The microphone could not be started.")
+            onProblem(Str.t(R.string.the_microphone_could_not_be_started))
         }
     }
 
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecording() else onProblem("Backchannel needs the microphone permission to record a voice note.")
+        if (granted) startRecording() else onProblem(Str.t(R.string.backchannel_needs_the_microphone_permission_to))
     }
 
     DisposableEffect(Unit) { onDispose { recorder.cancel() } }
@@ -157,18 +159,18 @@ fun ChatInput(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (recording) {
-                TextButton(onClick = { finish(send = false) }) { Text("Cancel") }
+                TextButton(onClick = { finish(send = false) }) { Text(Str.t(R.string.cancel)) }
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
                     Spacer(Modifier.width(8.dp))
-                    Text("Recording ${clock(elapsed)}", style = MaterialTheme.typography.titleMedium)
+                    Text(Str.f(R.string.recording, clock(elapsed)), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "  of ${clock(VoiceRecorder.MAX_MS.toLong())}",
+                        "  " + Str.f(R.string.of, clock(VoiceRecorder.MAX_MS.toLong())),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 FilledIconButton(onClick = { finish(send = true) }) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send voice note")
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = Str.t(R.string.send_voice_note))
                 }
             } else {
                 Box {
@@ -176,21 +178,21 @@ fun ChatInput(
                         CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 3.dp)
                     } else {
                         IconButton(onClick = { attachMenu = true }, enabled = enabled) {
-                            Icon(Icons.Filled.Add, contentDescription = "Attach a photo")
+                            Icon(Icons.Filled.Add, contentDescription = Str.t(R.string.attach_a_photo))
                         }
                     }
                     DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
-                        DropdownMenuItem(text = { Text("Photo from gallery") }, onClick = { attachMenu = false; onPickPhoto() })
-                        DropdownMenuItem(text = { Text("Take a photo") }, onClick = { attachMenu = false; onTakePhoto() })
+                        DropdownMenuItem(text = { Text(Str.t(R.string.photo_from_gallery)) }, onClick = { attachMenu = false; onPickPhoto() })
+                        DropdownMenuItem(text = { Text(Str.t(R.string.take_a_photo)) }, onClick = { attachMenu = false; onTakePhoto() })
                     }
                 }
                 OutlinedTextField(
                     value = draft,
                     onValueChange = {
                         if (it.length <= Content.MAX_TEXT * 4) draft = it
-                        else onProblem("That message exceeds 32,000 characters. Split it into smaller messages. Your draft has been kept.")
+                        else onProblem(Str.t(R.string.that_message_exceeds_32_000_characters))
                     },
-                    placeholder = { Text("Message") },
+                    placeholder = { Text(Str.t(R.string.message)) },
                     maxLines = 5,
                     enabled = enabled,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -207,12 +209,12 @@ fun ChatInput(
                             }
                         },
                         enabled = enabled,
-                    ) { Icon(Glyphs.Mic, contentDescription = "Record a voice note") }
+                    ) { Icon(Glyphs.Mic, contentDescription = Str.t(R.string.record_a_voice_note)) }
                 } else {
                     FilledIconButton(
                         onClick = { onSendText(draft) },
                         enabled = enabled,
-                    ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send") }
+                    ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = Str.t(R.string.send)) }
                 }
             }
         }
@@ -225,11 +227,11 @@ fun ChatInput(
 fun MessageRow(m: Message, contactName: String, onOpenPhoto: () -> Unit) {
     if (m.kind == Message.KIND_NOTE) {
         val seconds = m.body.toIntOrNull() ?: 0
-        val who = if (m.outgoing) "You" else contactName.ifBlank { "They" }
-        val text = if (seconds > 0) {
-            "$who set messages to disappear after ${timerLabel(seconds)}"
-        } else {
-            "$who turned off disappearing messages"
+        val text = when {
+            m.outgoing -> if (seconds > 0) Str.f(R.string.you_set_messages_to_disappear_after, timerLabel(seconds)) else Str.t(R.string.you_turned_off_disappearing_messages)
+            contactName.isBlank() -> if (seconds > 0) Str.f(R.string.they_set_messages_to_disappear_after, timerLabel(seconds)) else Str.t(R.string.they_turned_off_disappearing_messages)
+            seconds > 0 -> Str.f(R.string.set_messages_to_disappear_after, contactName, timerLabel(seconds))
+            else -> Str.f(R.string.turned_off_disappearing_messages, contactName)
         }
         Text(
             text,
@@ -261,21 +263,21 @@ fun MessageRow(m: Message, contactName: String, onOpenPhoto: () -> Unit) {
             }
             val status = when {
                 !mine -> ""
-                m.status == Message.QUEUED -> " · Waiting"
-                m.status == Message.DELIVERED -> " · Delivered"
-                m.status == Message.FAILED -> " · Not delivered"
+                m.status == Message.QUEUED -> Str.t(R.string.waiting)
+                m.status == Message.DELIVERED -> Str.t(R.string.delivered)
+                m.status == Message.FAILED -> Str.t(R.string.not_delivered)
                 else -> ""
             }
             Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (m.expireS > 0) {
                     Icon(
-                        Glyphs.Timer, contentDescription = "Disappears after ${timerLabel(m.expireS)}",
+                        Glyphs.Timer, contentDescription = Str.f(R.string.disappears_after, timerLabel(m.expireS)),
                         tint = onBubble.copy(alpha = 0.7f), modifier = Modifier.size(12.dp),
                     )
                     Spacer(Modifier.width(4.dp))
                 }
                 Text(
-                    shortTime(context, m.sentAt) + status,
+                    shortTime(context, m.sentAt) + (if (status.isEmpty()) "" else " · $status"),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (m.status == Message.FAILED) MaterialTheme.colorScheme.error else onBubble.copy(alpha = 0.75f),
                 )
@@ -299,11 +301,11 @@ private fun PhotoThumb(messageId: Long, onOpen: () -> Unit) {
         Box(
             Modifier.width(220.dp).height(165.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.25f)),
             contentAlignment = Alignment.Center,
-        ) { Icon(Glyphs.Photo, contentDescription = "Photo", tint = Color.White.copy(alpha = 0.6f)) }
+        ) { Icon(Glyphs.Photo, contentDescription = Str.t(R.string.photo), tint = Color.White.copy(alpha = 0.6f)) }
     } else {
         Image(
             bitmap = img,
-            contentDescription = "Photo. Tap to view.",
+            contentDescription = Str.t(R.string.photo_tap_to_view),
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .width(240.dp)
@@ -349,7 +351,7 @@ private fun VoiceRow(messageId: Long, tint: Color) {
         ) {
             Icon(
                 if (isPlaying) Glyphs.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (isPlaying) "Pause voice note" else if (active) "Resume voice note" else "Play voice note", tint = tint,
+                contentDescription = if (isPlaying) Str.t(R.string.pause_voice_note) else if (active) Str.t(R.string.resume_voice_note) else Str.t(R.string.play_voice_note), tint = tint,
             )
         }
         LinearProgressIndicator(
@@ -385,15 +387,15 @@ fun PhotoPreview(
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Send this photo?", style = MaterialTheme.typography.titleLarge)
+                Text(Str.t(R.string.send_this_photo), style = MaterialTheme.typography.titleLarge)
                 if (image != null) {
                     Image(
-                        bitmap = image, contentDescription = "The photo to send", contentScale = ContentScale.Fit,
+                        bitmap = image, contentDescription = Str.t(R.string.the_photo_to_send), contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)),
                     )
                 }
                 Text(
-                    "Shrunk to ${photo.width} × ${photo.height} (${photo.jpeg.size / 1024} KB). Location, camera details and all other hidden information have been removed.",
+                    Str.f(R.string.shrunk_to_kb_location_camera_details, photo.width, photo.height, photo.jpeg.size / 1024),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
@@ -401,16 +403,16 @@ fun PhotoPreview(
                         tooLong = it.length > Content.MAX_TEXT
                         if (!tooLong) caption = it
                     }, isError = tooLong,
-                    label = { Text("Caption (optional)") }, maxLines = 3,
+                    label = { Text(Str.t(R.string.caption_optional)) }, maxLines = 3,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (tooLong) Text("Caption exceeds 8,000 characters. Previous text kept.", color = MaterialTheme.colorScheme.error)
+                if (tooLong) Text(Str.t(R.string.caption_exceeds_8_000_characters_previous), color = MaterialTheme.colorScheme.error)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onCancel) { Text("Cancel") }
+                    TextButton(onClick = onCancel) { Text(Str.t(R.string.cancel)) }
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { onSend(caption) }) { Text("Send") }
+                    Button(onClick = { onSend(caption) }) { Text(Str.t(R.string.send)) }
                 }
             }
         }
@@ -441,7 +443,7 @@ fun PhotoViewer(messageId: Long, onClose: () -> Unit, onDisplayed: suspend () ->
             }
             if (img != null) {
                 Image(
-                    bitmap = img, contentDescription = "Photo", contentScale = ContentScale.Fit,
+                    bitmap = img, contentDescription = Str.t(R.string.photo), contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(Unit) {
@@ -455,7 +457,7 @@ fun PhotoViewer(messageId: Long, onClose: () -> Unit, onDisplayed: suspend () ->
                 )
             }
             IconButton(onClick = onClose, modifier = Modifier.systemBarsPadding().padding(8.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
+                Icon(Icons.Filled.Close, contentDescription = Str.t(R.string.close), tint = Color.White)
             }
         }
     }

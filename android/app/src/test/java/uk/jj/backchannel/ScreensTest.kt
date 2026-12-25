@@ -58,6 +58,7 @@ class ScreensTest {
 
     @Before fun setUp() {
         val app = ApplicationProvider.getApplicationContext<Application>()
+        Str.init(app)
         storage = SqlStorage.open(app, null, FrameworkSQLiteOpenHelperFactory())
         node = Node(
             storage,

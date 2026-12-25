@@ -1,5 +1,7 @@
 package uk.jj.backchannel.ui
 
+import uk.jj.backchannel.R
+import uk.jj.backchannel.Str
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +59,7 @@ fun UnlockScreen() {
     val canUseFingerprint = phase == Runtime.Phase.OPEN && remember { Config.fingerprint(context) && Fingerprint.available(context) }
     fun askFingerprint() {
         Fingerprint.ask(
-            context, title = "Unlock Backchannel", cancelLabel = if (isPin) "Use PIN" else "Use passphrase",
+            context, title = Str.t(R.string.unlock_backchannel), cancelLabel = if (isPin) Str.t(R.string.use_pin) else Str.t(R.string.use_passphrase),
             onSuccess = { Runtime.unlockScreensWithFingerprint() },
             onCancelled = { why -> if (why != null) error = why },
         )
@@ -89,11 +91,11 @@ fun UnlockScreen() {
                         }
                         Runtime.Unlocked.WRONG -> {
                             attempts.recordFailure()
-                            "Wrong ${if (isPin) "PIN" else "passphrase"}."
+                            if (isPin) Str.t(R.string.wrong_pin) else Str.t(R.string.wrong_passphrase)
                         }
                     }
                 } catch (e: Exception) {
-                    "Could not unlock: ${e.message ?: e.javaClass.simpleName}"
+                    Str.f(R.string.could_not_unlock, Words.why(e))
                 } finally {
                     typed.fill('\u0000')
                 }
@@ -113,21 +115,21 @@ fun UnlockScreen() {
         Text("Backchannel", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold)
         Text(
             if (phase == Runtime.Phase.SEALED) {
-                "Locked. Nothing can be read or received until you unlock."
+                Str.t(R.string.locked_nothing_can_be_read_or)
             } else {
-                "Screen locked. Messages are still arriving."
+                Str.t(R.string.screen_locked_messages_are_still_arriving)
             },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         SecretField(
             secret, { secret = it; error = null }, isPin,
-            if (isPin) "PIN" else "Passphrase",
+            if (isPin) Str.t(R.string.pin) else Str.t(R.string.passphrase),
             enabled = !working && waitMs == 0L, isError = error != null, onDone = { submit() },
         )
         when {
             waitMs > 0 -> Text(
-                "Too many wrong tries. Wait ${formatWait(waitMs)} before trying again.",
+                Str.f(R.string.too_many_wrong_tries_wait_before, formatWait(waitMs)),
                 color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center,
             )
             error != null -> Text(error!!, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
@@ -136,10 +138,10 @@ fun UnlockScreen() {
             CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
         } else {
             Button(onClick = { submit() }, enabled = secret.isNotEmpty() && waitMs == 0L, modifier = Modifier.fillMaxWidth()) {
-                Text("Unlock")
+                Text(Str.t(R.string.unlock))
             }
             if (canUseFingerprint) {
-                OutlinedButton(onClick = { askFingerprint() }, modifier = Modifier.fillMaxWidth()) { Text("Use fingerprint") }
+                OutlinedButton(onClick = { askFingerprint() }, modifier = Modifier.fillMaxWidth()) { Text(Str.t(R.string.use_fingerprint)) }
             }
         }
     }
@@ -147,5 +149,5 @@ fun UnlockScreen() {
 
 private fun formatWait(ms: Long): String {
     val s = (ms + 999) / 1000
-    return if (s >= 60) "${(s + 59) / 60} min" else "$s sec"
+    return if (s >= 60) Str.f(R.string.min, (s + 59) / 60) else Str.f(R.string.sec, s)
 }

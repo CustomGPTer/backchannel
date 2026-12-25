@@ -1,5 +1,7 @@
 package uk.jj.backchannel.ui
 
+import uk.jj.backchannel.R
+import uk.jj.backchannel.Str
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -58,11 +60,11 @@ fun BackupScreen(onBack: () -> Unit) {
         scope.launch {
             note = withContext(Dispatchers.IO) {
                 try {
-                    val out = context.contentResolver.openOutputStream(uri, "w") ?: throw java.io.IOException("could not open that location")
+                    val out = context.contentResolver.openOutputStream(uri, "w") ?: throw java.io.IOException(Str.t(R.string.could_not_open_that_location))
                     Runtime.exportBackup(out, chosen)
-                    true to "Backup saved. It can only be opened with the passphrase you just chose. There is no way to recover a forgotten one."
+                    true to Str.t(R.string.backup_saved_it_can_only_be)
                 } catch (e: Exception) {
-                    false to "The backup could not be saved: ${e.message ?: e.javaClass.simpleName}"
+                    false to Str.f(R.string.the_backup_could_not_be_saved, Words.why(e))
                 } finally {
                     chosen.fill('\u0000')
                 }
@@ -75,8 +77,8 @@ fun BackupScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Backup", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                title = { Text(Str.t(R.string.backup), fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = Str.t(R.string.back)) } },
             )
         },
     ) { pad ->
@@ -84,49 +86,49 @@ fun BackupScreen(onBack: () -> Unit) {
             Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Heading("Save a backup file")
+            Heading(Str.t(R.string.save_a_backup_file))
             Text(
-                "With no server, your messages, contacts and keys exist only on this phone. A backup puts all of them, photos and voice notes included, into one encrypted file that you keep wherever you like.",
+                Str.t(R.string.with_no_server_your_messages_contacts),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text("Choose a passphrase for the file", fontWeight = FontWeight.SemiBold)
+            Text(Str.t(R.string.choose_a_passphrase_for_the_file), fontWeight = FontWeight.SemiBold)
             Text(
-                "This is separate from your app PIN. Anyone who gets hold of the file can keep guessing for as long as they like, so it has to be strong: four or five unrelated words. Lose it and the file is useless.",
+                Str.t(R.string.this_is_separate_from_your_app),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            SecretField(pass, { pass = it; note = null }, isPin = false, label = "Backup passphrase", enabled = !busy, imeAction = ImeAction.Next)
+            SecretField(pass, { pass = it; note = null }, isPin = false, label = Str.t(R.string.backup_passphrase), enabled = !busy, imeAction = ImeAction.Next)
             if (pass.isNotEmpty()) StrengthMeter(rating)
-            SecretField(again, { again = it; note = null }, isPin = false, label = "Passphrase again", enabled = !busy)
-            Busy(busy, "Writing the backup…") {
+            SecretField(again, { again = it; note = null }, isPin = false, label = Str.t(R.string.passphrase_again), enabled = !busy)
+            Busy(busy, Str.t(R.string.writing_the_backup)) {
                 Button(
                     enabled = rating.level >= Strength.Level.GOOD && again.isNotEmpty(),
                     onClick = {
                         if (pass != again) {
-                            note = false to "The two passphrases don't match."
+                            note = false to Str.t(R.string.the_two_passphrases_dont_match)
                         } else {
                             Runtime.leavingForPicker()
                             val day = SimpleDateFormat("yyyy-MM-dd", Locale.UK).format(Date())
                             try {
                                 save.launch("backchannel-$day.bcbackup")
                             } catch (e: Exception) {
-                                note = false to "No file manager was found on this phone."
+                                note = false to Str.t(R.string.no_file_manager_was_found_on)
                             }
                         }
                     },
-                ) { Text("Choose where to save it") }
+                ) { Text(Str.t(R.string.choose_where_to_save_it)) }
             }
             if (pass.isNotEmpty() && rating.level < Strength.Level.GOOD) {
-                Text("The passphrase needs to be rated Good or better.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(Str.t(R.string.the_passphrase_needs_to_be_rated), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Note(note)
 
             HorizontalDivider()
-            Heading("Things to know")
-            Bullet("A backup is a snapshot. Anything sent or received after it was made is not in it, so make a fresh one before changing phones.")
-            Bullet("To restore: install Backchannel on the new phone and, on the first screen, tap Restore from a backup file.")
-            Bullet("Use a backup on one phone only, and remove Backchannel from the old phone. Two phones running as the same person will break each other's messages.")
-            Bullet("After restoring, your phone sets up fresh keys with each contact by itself the next time you are both online. Until then messages to and from them wait.")
-            Bullet("Your app PIN, fingerprint setting and duress PIN are not in the file. You choose a PIN again on the new phone.")
+            Heading(Str.t(R.string.things_to_know))
+            Bullet(Str.t(R.string.a_backup_is_a_snapshot_anything))
+            Bullet(Str.t(R.string.to_restore_install_backchannel_on_the))
+            Bullet(Str.t(R.string.use_a_backup_on_one_phone))
+            Bullet(Str.t(R.string.after_restoring_your_phone_sets_up))
+            Bullet(Str.t(R.string.your_app_pin_fingerprint_setting_and))
         }
     }
 }

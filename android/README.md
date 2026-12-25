@@ -11,7 +11,7 @@ Private messages, phone to phone. No server.
   secure hardware.
 - **Android 10 and newer.**
 
-Version 0.3.2 has:
+Version 0.3.3 has:
 
 - setup and lock, encrypted storage, Tor, adding a contact by QR code or pasted invite,
   text messages both ways with on-phone queueing;
@@ -25,7 +25,9 @@ Version 0.3.2 has:
 - a duress PIN that wipes everything;
 - an encrypted backup file, and restoring it on a new phone;
 - a check for newer versions, made over Tor against the signed app list on torusapps.com
-  (from 0.3.1; the app's page is https://torusapps.com/backchannel/).
+  (from 0.3.1; the app's page is https://torusapps.com/backchannel/);
+- eight languages: English, French, Spanish, German, Portuguese (Brazil), Russian, Hindi and
+  Simplified Chinese, following the phone or picked in Settings (from 0.3.3).
 
 ## How it works
 

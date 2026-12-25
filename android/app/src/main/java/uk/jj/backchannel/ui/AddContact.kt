@@ -1,5 +1,7 @@
 package uk.jj.backchannel.ui
 
+import uk.jj.backchannel.R
+import uk.jj.backchannel.Str
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -81,17 +83,17 @@ fun AddContactScreen(onBack: () -> Unit, onAdded: (Long) -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Add contact", fontWeight = FontWeight.SemiBold) },
+                title = { Text(Str.t(R.string.add_contact), fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = Str.t(R.string.back)) }
                 },
             )
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
             TabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("My code") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Add someone") })
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(Str.t(R.string.my_code)) })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(Str.t(R.string.add_someone)) })
             }
             if (tab == 0) MyCode() else AddSomeone(onAdded)
         }
@@ -120,32 +122,32 @@ private fun MyCode() {
     ) {
         val text = code
         if (tor.phase == uk.jj.backchannel.net.TorStatus.Phase.FAILED) {
-            Text(tor.error ?: "Could not start Tor.", textAlign = TextAlign.Center)
-            Button(onClick = { Runtime.retryNetwork() }) { Text("Retry") }
+            Text(tor.error?.let { Words.show(it) } ?: Str.t(R.string.could_not_start_tor), textAlign = TextAlign.Center)
+            Button(onClick = { Runtime.retryNetwork() }) { Text(Str.t(R.string.retry)) }
             if (text == null || qr == null) return@Column
         }
         if (text == null || qr == null) {
             CircularProgressIndicator(Modifier.padding(top = 48.dp).size(32.dp), strokeWidth = 3.dp)
-            Text("Getting your address ready… this takes a few seconds the first time.", textAlign = TextAlign.Center)
+            Text(Str.t(R.string.getting_your_address_ready_this_takes), textAlign = TextAlign.Center)
             return@Column
         }
         Text(
-            "Have the other person scan this in Backchannel (Add contact, then Add someone).",
+            Str.t(R.string.have_the_other_person_scan_this),
             textAlign = TextAlign.Center,
         )
         Box(
             Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(1f)
                 .clip(RoundedCornerShape(16.dp)).background(Color.White).padding(12.dp),
         ) {
-            Image(bitmap = qr.asImageBitmap(), contentDescription = "Your Backchannel code", modifier = Modifier.fillMaxSize())
+            Image(bitmap = qr.asImageBitmap(), contentDescription = Str.t(R.string.your_backchannel_code), modifier = Modifier.fillMaxSize())
         }
         Text(
-            "Can't meet? Send the invite as text instead. Scanning in person is safer, because nobody else can see the code.",
+            Str.t(R.string.cant_meet_send_the_invite_as),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { shareInvite(context, text) }) { Text("Send invite") }
-            OutlinedButton(onClick = { copySensitive(context, inviteMessage(text)) }) { Text("Copy") }
+            Button(onClick = { shareInvite(context, text) }) { Label(Str.t(R.string.send_invite)) }
+            OutlinedButton(onClick = { copySensitive(context, inviteMessage(text)) }) { Label(Str.t(R.string.copy)) }
         }
         TextButton(
             onClick = {
@@ -154,9 +156,9 @@ private fun MyCode() {
                     generation++
                 }
             },
-        ) { Text("Make a new code") }
+        ) { Text(Str.t(R.string.make_a_new_code)) }
         Text(
-            "One code adds one person and stops working once it is used, or after 7 days. Make a new code for each person.",
+            Str.t(R.string.one_code_adds_one_person_and),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
         )
     }
@@ -172,8 +174,8 @@ private fun AddSomeone(onAdded: (Long) -> Unit) {
     fun take(text: String?) {
         val invite = text?.let { Invite.parse(it) }
         when {
-            invite == null -> error = "That isn't a Backchannel invite."
-            invite.onion == Runtime.node?.selfOnion -> error = "That is your own code."
+            invite == null -> error = Str.t(R.string.that_isnt_a_backchannel_invite)
+            invite.onion == Runtime.node?.selfOnion -> error = Str.t(R.string.that_is_your_own_code)
             else -> {
                 error = null
                 found = invite
@@ -189,28 +191,28 @@ private fun AddSomeone(onAdded: (Long) -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("In person", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text("Ask them to open Add contact and show My code, then scan it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(Str.t(R.string.in_person), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(Str.t(R.string.ask_them_to_open_add_contact), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(
             onClick = {
                 Runtime.leavingForPicker()
                 scanner.launch(
                     ScanOptions()
                         .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                        .setPrompt("Point the camera at their Backchannel code")
+                        .setPrompt(Str.t(R.string.point_the_camera_at_their_backchannel))
                         .setBeepEnabled(false)
                         .setOrientationLocked(true),
                 )
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Scan their code") }
+        ) { Text(Str.t(R.string.scan_their_code)) }
 
-        Text("From an invite they sent", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-        Text("Copy the whole message they sent you, then paste it here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(Str.t(R.string.from_an_invite_they_sent), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+        Text(Str.t(R.string.copy_the_whole_message_they_sent), color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             value = pasted,
             onValueChange = { pasted = it.take(4000); error = null },
-            label = { Text("Invite") },
+            label = { Text(Str.t(R.string.invite)) },
             minLines = 3, maxLines = 5,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             modifier = Modifier.fillMaxWidth(),
@@ -220,10 +222,10 @@ private fun AddSomeone(onAdded: (Long) -> Unit) {
                 onClick = {
                     val cm = context.getSystemService(ClipboardManager::class.java)
                     val clip = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-                    if (clip.isNullOrBlank()) error = "Nothing copied to paste." else { pasted = clip.take(4000); error = null }
+                    if (clip.isNullOrBlank()) error = Str.t(R.string.nothing_copied_to_paste) else { pasted = clip.take(4000); error = null }
                 },
-            ) { Text("Paste") }
-            Button(onClick = { take(pasted) }, enabled = pasted.isNotBlank()) { Text("Add") }
+            ) { Label(Str.t(R.string.paste)) }
+            Button(onClick = { take(pasted) }, enabled = pasted.isNotBlank()) { Label(Str.t(R.string.add)) }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -242,24 +244,24 @@ private fun AddSomeone(onAdded: (Long) -> Unit) {
         }
         AlertDialog(
             onDismissRequest = { found = null },
-            title = { Text("Name this contact") },
+            title = { Text(Str.t(R.string.name_this_contact)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Leave it blank to use the name they chose for themselves.")
+                    Text(Str.t(R.string.leave_it_blank_to_use_the))
                     OutlinedTextField(
                         value = name, onValueChange = { name = it.take(Content.MAX_NAME) }, singleLine = true,
-                        label = { Text("Name (optional)") },
+                        label = { Text(Str.t(R.string.name_optional)) },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     )
                     TextButton(onClick = {
                         Runtime.leavingForPicker()
-                        try { pickContact.launch(null) } catch (e: Exception) { error = "No address book app was found." }
-                    }) { Text("Choose from address book") }
+                        try { pickContact.launch(null) } catch (e: Exception) { error = Str.t(R.string.no_address_book_app_was_found) }
+                    }) { Text(Str.t(R.string.choose_from_address_book)) }
                     Text(
                         when {
-                            picked?.photo != null -> "Their name and picture will be copied from your address book."
-                            picked != null -> "Their name will be copied from your address book."
-                            else -> "Copies the name and picture of one entry you choose. Backchannel never reads the rest of your address book."
+                            picked?.photo != null -> Str.t(R.string.their_name_and_picture_will_be)
+                            picked != null -> Str.t(R.string.their_name_will_be_copied_from)
+                            else -> Str.t(R.string.copies_the_name_and_picture_of)
                         },
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -277,30 +279,30 @@ private fun AddSomeone(onAdded: (Long) -> Unit) {
                                 if (p != null) node.linkContact(id, name, p.photo)
                                 onAdded(id)
                             } catch (e: IllegalArgumentException) {
-                                error = e.message
+                                error = Words.show(e.message)
                             }
                         }
                     },
-                ) { Text("Add") }
+                ) { Text(Str.t(R.string.add)) }
             },
-            dismissButton = { TextButton(onClick = { found = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { found = null }) { Text(Str.t(R.string.cancel)) } },
         )
     }
 }
 
 private fun inviteMessage(code: String): String =
-    "Add me on Backchannel. Copy this whole message, then in the app tap Add contact, Add someone, Paste.\n\n$code"
+    Str.f(R.string.add_me_on_backchannel_copy_this, code)
 
 private fun shareInvite(context: Context, code: String) {
     Runtime.leavingForPicker()
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inviteMessage(code))
-    context.startActivity(Intent.createChooser(send, "Send invite").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.startActivity(Intent.createChooser(send, Str.t(R.string.send_invite)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** Copies text and asks Android not to show it in the clipboard preview. */
 private fun copySensitive(context: Context, text: String) {
     val cm = context.getSystemService(ClipboardManager::class.java) ?: return
-    val clip = ClipData.newPlainText("Backchannel invite", text)
+    val clip = ClipData.newPlainText(Str.t(R.string.backchannel_invite), text)
     if (Build.VERSION.SDK_INT >= 33) {
         clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
     }

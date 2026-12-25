@@ -64,6 +64,7 @@ class RuntimeTest {
     @Before fun setUp() {
         Runtime.hardware = { chip }
         Runtime.database = { SqlStorage.open(app, SqlStorage.FILE, FrameworkSQLiteOpenHelperFactory()) }
+        Str.init(app)
         Runtime.init(app)
         assertEquals(Runtime.Phase.SETUP, Runtime.phase.value)
     }
@@ -99,6 +100,13 @@ class RuntimeTest {
         assertTrue("a wrong PIN leaves the screens locked", Runtime.screensLocked.value)
         assertEquals(Runtime.Unlocked.YES, Runtime.unlock(pin.toCharArray()))
         assertFalse(Runtime.screensLocked.value)
+    }
+
+    @Test fun aWipeForgetsTheChosenLanguage() {
+        Runtime.setUp(pin.toCharArray(), Vault.LOCK_PIN, "Jon")
+        Str.choose("ru")
+        Runtime.wipe()
+        assertEquals("", Str.language())
     }
 
     @Test fun aFingerprintOnlyOpensTheScreensWhenItHasBeenTurnedOn() {

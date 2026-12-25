@@ -1,5 +1,7 @@
 package uk.jj.backchannel.ui
 
+import uk.jj.backchannel.R
+import uk.jj.backchannel.Str
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -89,8 +91,8 @@ fun HomeScreen(onOpenChat: (Long) -> Unit, onAdd: () -> Unit, onSettings: () -> 
                     }
                 },
                 actions = {
-                    IconButton(onClick = { Runtime.lockScreens() }) { Icon(Icons.Filled.Lock, contentDescription = "Lock now") }
-                    IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
+                    IconButton(onClick = { Runtime.lockScreens() }) { Icon(Icons.Filled.Lock, contentDescription = Str.t(R.string.lock_now)) }
+                    IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = Str.t(R.string.settings)) }
                 },
             )
         },
@@ -98,7 +100,7 @@ fun HomeScreen(onOpenChat: (Long) -> Unit, onAdd: () -> Unit, onSettings: () -> 
             ExtendedFloatingActionButton(
                 onClick = onAdd,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("Add contact") },
+                text = { Text(Str.t(R.string.add_contact)) },
             )
         },
     ) { pad ->
@@ -112,16 +114,16 @@ fun HomeScreen(onOpenChat: (Long) -> Unit, onAdd: () -> Unit, onSettings: () -> 
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable(onClick = onSettings),
                     ) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("Version ${u.version} is available", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text("Tap to open Settings, then Updates.", style = MaterialTheme.typography.bodyMedium)
+                            Text(Str.f(R.string.version_is_available, u.version), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(Str.t(R.string.tap_to_open_settings_then_updates), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
             }
             tor.error?.let { msg ->
-                item { Notice(msg) }
+                item { Notice(Words.show(msg)) }
                 if (tor.phase == uk.jj.backchannel.net.TorStatus.Phase.FAILED) {
-                    item { Button(onClick = { Runtime.retryNetwork() }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Retry") } }
+                    item { Button(onClick = { Runtime.retryNetwork() }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(Str.t(R.string.retry)) } }
                 }
             }
             if (list != null && list.isEmpty()) {
@@ -132,9 +134,9 @@ fun HomeScreen(onOpenChat: (Long) -> Unit, onAdd: () -> Unit, onSettings: () -> 
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Spacer(Modifier.height(48.dp))
-                        Text("No contacts yet", style = MaterialTheme.typography.titleLarge)
+                        Text(Str.t(R.string.no_contacts_yet), style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "Tap Add contact to show your code or scan someone else's. Each of you needs Backchannel installed.",
+                            Str.t(R.string.tap_add_contact_to_show_your),
                             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                         )
                     }
@@ -155,21 +157,21 @@ private fun ChatListItem(row: ChatRow, onClick: () -> Unit) {
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(c.name, c.photo, 44.dp)
+        Avatar(c.shownName, c.photo, 44.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(c.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.shownName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val preview = when {
-                c.state == Contact.PENDING -> "Waiting to reach their phone…"
-                c.state == Contact.REFUSED -> "Invite was refused. Ask them for a new code."
-                row.last == null -> "Connected. Say hello."
+                c.state == Contact.PENDING -> Str.t(R.string.waiting_to_reach_their_phone)
+                c.state == Contact.REFUSED -> Str.t(R.string.invite_was_refused_ask_them_for)
+                row.last == null -> Str.t(R.string.connected_say_hello)
                 else -> {
                     val what = when (row.last.kind) {
-                        Message.KIND_PHOTO -> if (row.last.body.isBlank()) "Photo" else "Photo: ${row.last.body}"
-                        Message.KIND_VOICE -> "Voice note"
+                        Message.KIND_PHOTO -> if (row.last.body.isBlank()) Str.t(R.string.photo) else Str.f(R.string.photo_2, row.last.body)
+                        Message.KIND_VOICE -> Str.t(R.string.voice_note)
                         else -> row.last.body
                     }
-                    if (row.last.outgoing) "You: $what" else what
+                    if (row.last.outgoing) Str.f(R.string.you, what) else what
                 }
             }
             Text(
@@ -195,7 +197,7 @@ private fun ChatListItem(row: ChatRow, onClick: () -> Unit) {
                     )
                 }
                 row.waiting > 0 -> Text(
-                    "${row.waiting} waiting",
+                    Str.n(R.plurals.waiting, row.waiting),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -247,12 +249,12 @@ private fun BatteryCard() {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Let Backchannel run in the background", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(Str.t(R.string.let_backchannel_run_in_the_background), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "There is no server holding your messages, so they can only arrive while this phone is connected. Android will put the app to sleep unless you allow it to keep running.",
+                Str.t(R.string.there_is_no_server_holding_your),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Button(onClick = { askBatteryUnrestricted(context) }) { Text("Allow") }
+            Button(onClick = { askBatteryUnrestricted(context) }) { Text(Str.t(R.string.allow)) }
         }
     }
 }

@@ -28,6 +28,7 @@ Backchannel sends messages straight from one phone to the other over Tor, encryp
 
 - **Lock and auto-lock:** PIN, passphrase or fingerprint, and a lock after a set time.
 - **Backup in one file:** Messages, contacts and keys in one encrypted file, under a passphrase of its own.
+- **Eight languages:** English, French, Spanish, German, Portuguese (Brazil), Russian, Hindi and Simplified Chinese. It follows your phone, or pick one in Settings > Language.
 
 ## Download the Backchannel APK
 

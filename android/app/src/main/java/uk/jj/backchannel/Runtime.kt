@@ -251,6 +251,7 @@ object Runtime {
         }
         Scratch.clear(app)
         Config.clear(app)
+        Str.reworded()
         val torDir = app.getDir("tor", android.content.Context.MODE_PRIVATE)
         if (t != null) t.stop { torDir.deleteRecursively() } else torDir.deleteRecursively()
         try { app.stopService(Intent(app, NodeService::class.java)) } catch (_: Exception) {}

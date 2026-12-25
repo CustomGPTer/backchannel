@@ -10,8 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import uk.jj.backchannel.net.TorStatus
 
@@ -42,7 +42,7 @@ class NodeService : Service() {
         // Off the main thread: this opens sockets and starts the Tor program.
         Thread({ Runtime.startNetwork() }, "bc-start").start()
         scope.launch {
-            Runtime.tor.map { statusText(it) }.distinctUntilChanged().collect { text ->
+            Runtime.tor.combine(Str.changes) { status, _ -> statusText(status) }.distinctUntilChanged().collect { text ->
                 val nm = getSystemService(android.app.NotificationManager::class.java)
                 nm.notify(Notify.ID_SERVICE, Notify.service(this@NodeService, text))
             }
@@ -56,11 +56,11 @@ class NodeService : Service() {
     }
 
     private fun statusText(s: TorStatus): String = when (s.phase) {
-        TorStatus.Phase.ONLINE -> if (s.reachable) "Connected. Messages can reach you." else "Connected. Announcing your address…"
-        TorStatus.Phase.CONNECTING, TorStatus.Phase.STARTING -> "Connecting to Tor…"
-        TorStatus.Phase.NO_INTERNET -> "Waiting for an internet connection."
-        TorStatus.Phase.FAILED -> "Tor could not start."
-        TorStatus.Phase.OFF -> "Starting…"
+        TorStatus.Phase.ONLINE -> if (s.reachable) Str.t(R.string.connected_messages_can_reach_you) else Str.t(R.string.connected_announcing_your_address)
+        TorStatus.Phase.CONNECTING, TorStatus.Phase.STARTING -> Str.t(R.string.connecting_to_tor)
+        TorStatus.Phase.NO_INTERNET -> Str.t(R.string.waiting_for_an_internet_connection)
+        TorStatus.Phase.FAILED -> Str.t(R.string.tor_could_not_start)
+        TorStatus.Phase.OFF -> Str.t(R.string.starting)
     }
 
     companion object {

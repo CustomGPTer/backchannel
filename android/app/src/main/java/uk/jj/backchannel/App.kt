@@ -1,6 +1,7 @@
 package uk.jj.backchannel
 
 import android.app.Application
+import android.content.res.Configuration
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -8,6 +9,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        Str.init(this)
         Notify.createChannels(this)
         // Remove any half-finished photo or recording left from last time.
         uk.jj.backchannel.media.Scratch.clear(this)
@@ -28,5 +30,10 @@ class App : Application() {
                 Notify.clearMessage(this@App)
             }
         })
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        Str.reworded()
     }
 }

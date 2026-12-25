@@ -1,7 +1,10 @@
 package uk.jj.backchannel.ui
 
+import uk.jj.backchannel.R
+import uk.jj.backchannel.Str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,27 +15,71 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import uk.jj.backchannel.core.Strength
 import uk.jj.backchannel.net.TorStatus
 import android.content.Context
 import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+
+/**
+ * A button or tab name. A longer word in another language gets slightly smaller letters instead of being split.
+ * English is always drawn as designed.
+ */
+@Composable
+internal fun Label(
+    text: String, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current, fontWeight: FontWeight? = null, maxLines: Int = Int.MAX_VALUE,
+) {
+    if (Str.english()) {
+        Text(text, modifier, fontWeight = fontWeight, style = style, maxLines = maxLines)
+        return
+    }
+    val full = style.merge(TextStyle(fontWeight = fontWeight))
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val width = constraints.maxWidth
+        val fitted = remember(text, full, width, measurer) {
+            generateSequence(1f) { it - 0.05f }.takeWhile { it > 0.65f }.map { full.copy(fontSize = full.fontSize * it) }.let { sizes ->
+                sizes.firstOrNull { s ->
+                    measurer.measure(text, s, maxLines = maxLines, constraints = Constraints(maxWidth = width)).let { !it.hasVisualOverflow && !splitsAWord(it) }
+                } ?: sizes.last()
+            }
+        }
+        Text(text, maxLines = maxLines, style = fitted)
+    }
+}
+
+private fun splitsAWord(r: TextLayoutResult): Boolean {
+    val t = r.layoutInput.text.text
+    return (0 until r.lineCount - 1).any { i -> val e = r.getLineEnd(i); e in 1 until t.length && inWord(t[e - 1]) && inWord(t[e]) }
+}
+
+/** Letters, digits and the vowel signs Hindi writes around them. Chinese may break anywhere. */
+private fun inWord(c: Char) = !Character.isIdeographic(c.code) &&
+    (c.isLetterOrDigit() || Character.getType(c) == Character.NON_SPACING_MARK.toInt() || Character.getType(c) == Character.COMBINING_SPACING_MARK.toInt())
 
 /** A field for a PIN (number pad) or a passphrase (full keyboard). Never shows what is typed. */
 @Composable
@@ -87,8 +134,8 @@ fun StrengthMeter(rating: Strength.Rating) {
             modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
         )
         Spacer(Modifier.height(6.dp))
-        Text("Strength: ${rating.level.label}", style = MaterialTheme.typography.labelLarge, color = colour)
-        Text(rating.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(Str.f(R.string.strength, Words.show(rating.level.label)), style = MaterialTheme.typography.labelLarge, color = colour)
+        Text(Words.show(rating.note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -96,12 +143,12 @@ fun StrengthMeter(rating: Strength.Rating) {
 fun TorStatusLine(status: TorStatus, modifier: Modifier = Modifier) {
     val (text, colour) = when (status.phase) {
         TorStatus.Phase.ONLINE ->
-            if (status.reachable) "Online" to Color(0xFF34D399)
-            else "Online · announcing your address…" to Color(0xFFE0A030)
-        TorStatus.Phase.CONNECTING -> "Connecting to Tor… ${status.percent}%" to Color(0xFFE0A030)
-        TorStatus.Phase.STARTING, TorStatus.Phase.OFF -> "Starting…" to Color(0xFFE0A030)
-        TorStatus.Phase.NO_INTERNET -> "No internet connection" to MaterialTheme.colorScheme.error
-        TorStatus.Phase.FAILED -> "Tor could not start" to MaterialTheme.colorScheme.error
+            if (status.reachable) Str.t(R.string.online) to Color(0xFF34D399)
+            else Str.t(R.string.online_announcing_your_address) to Color(0xFFE0A030)
+        TorStatus.Phase.CONNECTING -> Str.f(R.string.connecting_to_tor_2, status.percent) to Color(0xFFE0A030)
+        TorStatus.Phase.STARTING, TorStatus.Phase.OFF -> Str.t(R.string.starting) to Color(0xFFE0A030)
+        TorStatus.Phase.NO_INTERNET -> Str.t(R.string.no_internet_connection) to MaterialTheme.colorScheme.error
+        TorStatus.Phase.FAILED -> Str.t(R.string.tor_could_not_start_2) to MaterialTheme.colorScheme.error
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(colour))
@@ -121,9 +168,9 @@ fun shortTime(context: Context, ms: Long): String {
     if (sameDay) return time
     val days = (now.timeInMillis - ms) / 86_400_000L
     return if (days < 6) {
-        "${android.text.format.DateFormat.format("EEE", then)} $time"
+        "${SimpleDateFormat("EEE", Str.dates()).format(then.time)} $time"
     } else {
-        DateFormat.getDateInstance(DateFormat.SHORT).format(Date(ms))
+        DateFormat.getDateInstance(DateFormat.SHORT, Str.dates()).format(Date(ms))
     }
 }
 
@@ -131,14 +178,13 @@ fun shortTime(context: Context, ms: Long): String {
 val TIMER_CHOICES = listOf(0, 5 * 60, 60 * 60, 8 * 60 * 60, 24 * 60 * 60, 7 * 24 * 60 * 60, 28 * 24 * 60 * 60)
 
 fun timerLabel(seconds: Int): String {
-    fun n(count: Int, unit: String) = if (count == 1) "1 $unit" else "$count ${unit}s"
     return when {
-        seconds <= 0 -> "Off"
-        seconds % (7 * 86_400) == 0 -> n(seconds / (7 * 86_400), "week")
-        seconds % 86_400 == 0 -> n(seconds / 86_400, "day")
-        seconds % 3_600 == 0 -> n(seconds / 3_600, "hour")
-        seconds % 60 == 0 -> n(seconds / 60, "minute")
-        else -> n(seconds, "second")
+        seconds <= 0 -> Str.t(R.string.off)
+        seconds % (7 * 86_400) == 0 -> Str.n(R.plurals.weeks, seconds / (7 * 86_400))
+        seconds % 86_400 == 0 -> Str.n(R.plurals.days, seconds / 86_400)
+        seconds % 3_600 == 0 -> Str.n(R.plurals.hours, seconds / 3_600)
+        seconds % 60 == 0 -> Str.n(R.plurals.minutes, seconds / 60)
+        else -> Str.n(R.plurals.seconds, seconds)
     }
 }
 

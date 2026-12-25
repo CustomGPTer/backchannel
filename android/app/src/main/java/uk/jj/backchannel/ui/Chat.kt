@@ -1,5 +1,7 @@
 package uk.jj.backchannel.ui
 
+import uk.jj.backchannel.R
+import uk.jj.backchannel.Str
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -207,7 +209,7 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
         }
         if (photoRequest != request) return@LaunchedEffect
         photoRequest = null
-        if (result == null) problem = "That picture could not be opened." else pendingPhoto = result
+        if (result == null) problem = Str.t(R.string.that_picture_could_not_be_opened) else pendingPhoto = result
         withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { Scratch.wipe(request.second) }
     }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -230,11 +232,11 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
             takePhoto.launch(FileProvider.getUriForFile(context, context.packageName + ".files", f))
         } catch (e: Exception) {
             captureFile = null
-            problem = "The camera could not be opened."
+            problem = Str.t(R.string.the_camera_could_not_be_opened)
         }
     }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) openCamera() else problem = "Backchannel needs the camera permission to take a photo."
+        if (granted) openCamera() else problem = Str.t(R.string.backchannel_needs_the_camera_permission_to)
     }
 
     Scaffold(
@@ -242,16 +244,17 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (contact != null) Avatar(contact.name, contact.photo, 36.dp, Modifier.padding(end = 10.dp))
+                        if (contact != null) Avatar(contact.shownName, contact.photo, 36.dp, Modifier.padding(end = 10.dp))
                         Column {
-                            Text(contact?.name ?: "", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (contact != null && contact.shownName != contact.name) Label(contact.shownName, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            else Text(contact?.name ?: "", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val sub = when {
                                 contact == null -> ""
-                                contact.state == Contact.PENDING -> "Waiting to reach their phone…"
-                                contact.state == Contact.REFUSED -> "Invite refused"
-                                waiting > 0 -> "Waiting for them to come online"
-                                contact.lastSeenAt > 0 -> "Last connected ${shortTime(context, contact.lastSeenAt)}"
-                                else -> "Connected"
+                                contact.state == Contact.PENDING -> Str.t(R.string.waiting_to_reach_their_phone)
+                                contact.state == Contact.REFUSED -> Str.t(R.string.invite_refused)
+                                waiting > 0 -> Str.t(R.string.waiting_for_them_to_come_online)
+                                contact.lastSeenAt > 0 -> Str.f(R.string.last_connected, shortTime(context, contact.lastSeenAt))
+                                else -> Str.t(R.string.connected)
                             }
                             // The status shortens if it has to; the timer always stays visible.
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -262,7 +265,7 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
                                 )
                                 if (contact != null && contact.timerS > 0) {
                                     Icon(
-                                        Glyphs.Timer, contentDescription = "Disappearing messages on",
+                                        Glyphs.Timer, contentDescription = Str.t(R.string.disappearing_messages_on),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.padding(start = 8.dp, end = 3.dp).size(13.dp),
                                     )
@@ -276,14 +279,14 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = Str.t(R.string.back)) }
                 },
                 actions = {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = Str.t(R.string.more)) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Disappearing messages") }, enabled = usable, onClick = { menu = false; choosingTimer = true })
-                        DropdownMenuItem(text = { Text("Name and picture") }, onClick = { menu = false; renaming = true })
-                        DropdownMenuItem(text = { Text("Delete contact") }, onClick = { menu = false; deleting = true })
+                        DropdownMenuItem(text = { Text(Str.t(R.string.disappearing_messages)) }, enabled = usable, onClick = { menu = false; choosingTimer = true })
+                        DropdownMenuItem(text = { Text(Str.t(R.string.name_and_picture)) }, onClick = { menu = false; renaming = true })
+                        DropdownMenuItem(text = { Text(Str.t(R.string.delete_contact)) }, onClick = { menu = false; deleting = true })
                     }
                 },
             )
@@ -299,14 +302,14 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
                         node.sendText(contactId, text)
                         editor.draft.value = ""
                     } catch (_: Exception) {
-                        problem = "Could not save your message. Your draft is still here."
+                        problem = Str.t(R.string.could_not_save_your_message_your)
                     }
                 },
                 onSendVoice = { clip ->
                     try {
                         Runtime.node?.sendMedia(contactId, Content.MEDIA_VOICE, clip.audio, 0, 0, clip.durationMs)
                     } catch (e: IllegalArgumentException) {
-                        problem = e.message
+                        problem = Words.show(e.message)
                     }
                 },
                 onPickPhoto = {
@@ -327,10 +330,10 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
         Column(Modifier.fillMaxSize().padding(pad)) {
             when (contact?.state) {
                 Contact.PENDING -> Banner(
-                    "Your phone is trying to reach theirs to swap keys. This happens by itself once both phones are online and connected to Tor. Anything you send now goes as soon as it does.",
+                    Str.t(R.string.your_phone_is_trying_to_reach),
                 )
                 Contact.REFUSED -> Banner(
-                    "Their phone refused this invite. It may have been used already or be more than 7 days old. Ask them for a new code, then delete this contact and add them again.",
+                    Str.t(R.string.their_phone_refused_this_invite_it),
                 )
             }
             LazyColumn(
@@ -341,7 +344,7 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(messages.asReversed(), key = { it.id }) { m ->
-                    MessageRow(m, contactName = contact?.name ?: "", onOpenPhoto = { viewing = m.id })
+                    MessageRow(m, contactName = contact?.shownName ?: "", onOpenPhoto = { viewing = m.id })
                 }
             }
         }
@@ -358,7 +361,7 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
                 try {
                     Runtime.node?.sendMedia(contactId, Content.MEDIA_PHOTO, photo.jpeg, photo.width, photo.height, 0, caption)
                 } catch (e: IllegalArgumentException) {
-                    problem = e.message
+                    problem = Words.show(e.message)
                 }
             },
         )
@@ -390,7 +393,7 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
         AlertDialog(
             onDismissRequest = { problem = null },
             text = { Text(text) },
-            confirmButton = { TextButton(onClick = { problem = null }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { problem = null }) { Text(Str.t(R.string.ok)) } },
         )
     }
 
@@ -398,11 +401,11 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
         var chosen by remember { mutableStateOf(contact.timerS) }
         AlertDialog(
             onDismissRequest = { choosingTimer = false },
-            title = { Text("Disappearing messages") },
+            title = { Text(Str.t(R.string.disappearing_messages)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "New messages in this chat delete themselves from both phones after the time you pick. Your copy starts counting when it is delivered; theirs when they have seen it. Either of you can change this, and you both see the change.",
+                        Str.t(R.string.new_messages_in_this_chat_delete),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
@@ -419,19 +422,19 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
                 }
             },
             confirmButton = {
-                TextButton(onClick = { choosingTimer = false; Runtime.node?.setTimer(contactId, chosen) }) { Text("Set") }
+                TextButton(onClick = { choosingTimer = false; Runtime.node?.setTimer(contactId, chosen) }) { Text(Str.t(R.string.set)) }
             },
-            dismissButton = { TextButton(onClick = { choosingTimer = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { choosingTimer = false }) { Text(Str.t(R.string.cancel)) } },
         )
     }
 
     if (renaming && contact != null) {
-        var name by remember { mutableStateOf(contact.name) }
+        var name by remember { mutableStateOf(contact.shownName) }
         var picked by remember { mutableStateOf<PickedContact?>(null) }
         val pickContact = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri ->
             if (uri != null) {
                 val p = readPickedContact(context, uri)
-                if (p == null) problem = "That address-book entry could not be read." else {
+                if (p == null) problem = Str.t(R.string.that_address_book_entry_could_not) else {
                     picked = p
                     if (p.name.isNotBlank()) name = p.name.take(Content.MAX_NAME)
                 }
@@ -439,23 +442,23 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
         }
         AlertDialog(
             onDismissRequest = { renaming = false },
-            title = { Text("Name and picture") },
+            title = { Text(Str.t(R.string.name_and_picture)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = name, onValueChange = { name = it.take(Content.MAX_NAME) }, singleLine = true,
-                        label = { Text("Name") },
+                        label = { Text(Str.t(R.string.name)) },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     )
                     TextButton(onClick = {
                         Runtime.leavingForPicker()
-                        try { pickContact.launch(null) } catch (e: Exception) { problem = "No address book app was found." }
-                    }) { Text("Choose from address book") }
+                        try { pickContact.launch(null) } catch (e: Exception) { problem = Str.t(R.string.no_address_book_app_was_found) }
+                    }) { Text(Str.t(R.string.choose_from_address_book)) }
                     Text(
                         when {
-                            picked?.photo != null -> "Their name and picture will be copied from your address book."
-                            picked != null -> "Their name will be copied. That entry has no picture, or the phone didn't share it."
-                            else -> "Copies the name and picture of one entry you choose. Backchannel never reads the rest of your address book, and nothing is sent anywhere."
+                            picked?.photo != null -> Str.t(R.string.their_name_and_picture_will_be)
+                            picked != null -> Str.t(R.string.their_name_will_be_copied_that)
+                            else -> Str.t(R.string.copies_the_name_and_picture_of_2)
                         },
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -469,22 +472,22 @@ fun ChatScreen(contactId: Long, onBack: () -> Unit, editor: ChatEditor = remembe
                         renaming = false
                     },
                     enabled = name.isNotBlank(),
-                ) { Text("Save") }
+                ) { Text(Str.t(R.string.save)) }
             },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text(Str.t(R.string.cancel)) } },
         )
     }
     if (deleting && contact != null) {
         AlertDialog(
             onDismissRequest = { deleting = false },
-            title = { Text("Delete ${contact.name}?") },
-            text = { Text("This removes the contact, every message, photo and voice note with them, and the keys you share, from this phone only. It cannot be undone. To talk again you would have to add each other afresh.") },
+            title = { Text(Str.f(R.string.delete, contact.shownName)) },
+            text = { Text(Str.t(R.string.this_removes_the_contact_every_message)) },
             confirmButton = {
                 TextButton(onClick = { deleting = false; Runtime.node?.deleteContact(contactId); onBack() }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(Str.t(R.string.delete_2), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text(Str.t(R.string.cancel)) } },
         )
     }
 }
